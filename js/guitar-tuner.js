@@ -1,1013 +1,824 @@
+
 "use strict";
 
-/* ==========================================================
-   GUITAR TUNER — ADVANCED PITCH ENGINE
-   Compendio di Preghiere 9.0
+/*
+ * Standalone guitar tuner.
+ * No iframe, parent-window, overlay.js, or layer-visibility dependencies.
+ * Standard tuning reference: A4 = 440 Hz.
+ */
 
-   Standard tuning: A4 = 440 Hz
+(() => {
+  const STRINGS = [
+    { note: "E2", frequency: 82.4069 },
+    { note: "A2", frequency: 110.0000 },
+    { note: "D3", frequency: 146.8324 },
+    { note: "G3", frequency: 195.9977 },
+    { note: "B3", frequency: 246.9417 },
+    { note: "E4", frequency: 329.6276 }
+  ];
 
-   Preserved interface:
-   - Existing HTML IDs and CSS classes
-   - Six standard guitar strings
-   - Automatic string detection
-   - Manual string selection and locking
-   - Frequency and cents display
-   - Tuning meter and in-tune status
+  const A4 = 440;
+  const MIN_HZ = 65;
+  const MAX_HZ = 400;
+  const YIN_THRESHOLD = 0.15;
+  const ANALYSIS_INTERVAL_MS = 55;
 
-   Overlay lifecycle:
-   - No internal close button
-   - Clean up when the parent removes this iframe
-   - Stop microphone tracks when closing
-   - Handle closing while microphone permission is pending
-========================================================== */
+  // Require repeated evidence before displaying a new pitch.
+  const REQUIRED_STABLE_READINGS = 3;
 
+  // Pitch stabilization.
+  const MAX_WINDOW = 7;
+  const MAX_ACCEPTED_JUMP_CENTS = 45;
+  const MIN_PITCH_CLARITY = 0.60;
 
-/* ==========================================================
-   STANDARD GUITAR TUNING
-========================================================== */
+  // Meter and in-tune behavior.
+  const IN_TUNE_CENTS = 3;
+  const ZERO_DEADBAND_CENTS = 1.2;
+  const STATUS_ENTER_CENTS = 3;
+  const STATUS_LEAVE_CENTS = 5;
+  const REQUIRED_IN_TUNE_READINGS = 3;
 
-const GUITAR_STRINGS = [
-    { note: "E2", frequency: 82.41, index: 0 },
-    { note: "A2", frequency: 110.00, index: 1 },
-    { note: "D3", frequency: 146.83, index: 2 },
-    { note: "G3", frequency: 196.00, index: 3 },
-    { note: "B3", frequency: 246.94, index: 4 },
-    { note: "E4", frequency: 329.63, index: 5 }
-];
+  // Adaptive smoothing: quicker for genuine changes, steadier for noise.
+  const FAST_ALPHA = 0.45;
+  const SLOW_ALPHA = 0.16;
 
-const FFT_SIZE = 8192;
-const MIN_FREQUENCY = 65;
-const MAX_FREQUENCY = 400;
-const MIN_CONFIDENCE = 0.65;
-const MAX_CENTS = 50;
-const HISTORY_SIZE = 7;
-const IN_TUNE_ENTER = 5;
-const IN_TUNE_EXIT = 10;
+  // Clear the display only after the signal has been absent this long.
+  const SIGNAL_LOSS_MS = 1000;
 
+  const el = {
+    start: document.getElementById("start-button"),
+    note: document.getElementById("detected-note"),
+    octave: document.getElementById("detected-octave"),
+    frequency: document.getElementById("detected-frequency"),
+    status: document.getElementById("tuning-status"),
+    cents: document.getElementById("cents-display"),
+    meter: document.getElementById("meter-indicator"),
+    mic: document.getElementById("microphone-status"),
+    modeControls: document.getElementById("tuning-mode-controls"),
+    stringButtons: Array.from(
+      document.querySelectorAll(".string-button")
+    )
+  };
 
-/* ==========================================================
-   DOM ELEMENTS
-========================================================== */
+  // Stop safely if the expected tuner HTML is missing.
+  if (
+    !el.start || !el.note || !el.octave || !el.frequency ||
+    !el.status || !el.cents || !el.meter || !el.mic
+  ) {
+    console.error("Guitar tuner: required HTML elements are missing.");
+    return;
+  }
 
-const startButton = document.getElementById("start-button");
-const detectedNote = document.getElementById("detected-note");
-const detectedOctave = document.getElementById("detected-octave");
-const detectedFrequency = document.getElementById("detected-frequency");
-const tuningStatus = document.getElementById("tuning-status");
-const centsDisplay = document.getElementById("cents-display");
-const meterIndicator = document.getElementById("meter-indicator");
-const microphoneStatus = document.getElementById("microphone-status");
+  let audioContext = null;
+  let mediaStream = null;
+  let sourceNode = null;
+  let analyser = null;
+  let audioBuffer = null;
 
-const stringsSection = document.querySelector(".strings-section");
-const stringButtons = Array.from(
-    document.querySelectorAll(".string-button")
-);
+  let running = false;
+  let starting = false;
+  let animationFrame = 0;
+  let lastAnalysisTime = 0;
 
+  let mode = "auto";
+  let selectedString = null;
 
-/* ==========================================================
-   ENGINE STATE
-========================================================== */
+  let recentFrequencies = [];
+  let candidateNote = null;
+  let candidateCount = 0;
+  let lastGoodReadingAt = 0;
+  let sessionToken = 0;
 
-let audioContext = null;
-let analyser = null;
-let microphoneSource = null;
-let microphoneStream = null;
-let animationFrame = null;
+  let smoothedCents = null;
+  let smoothingTargetNote = null;
+  let lastRawCents = null;
 
-let isRunning = false;
-let isStarting = false;
-let isClosing = false;
+  let inTuneCount = 0;
+  let isInTune = false;
 
-let tuningMode = "auto";
-let selectedString = null;
-let lockedString = null;
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
 
-let frequencyHistory = [];
-let lastFrequency = null;
-let smoothedFrequency = null;
-let lastDetectedString = null;
-let inTune = false;
-let stableFrames = 0;
+  function median(values) {
+    if (!values.length) return 0;
 
-let timeDomainBuffer = null;
-let spectrumBuffer = null;
-let lastUiUpdate = 0;
-let lastValidDetection = 0;
-
-let startRequestId = 0;
-
-
-/* ==========================================================
-   GENERAL HELPERS
-========================================================== */
-
-function clamp(value, min, max) {
-    return Math.max(min, Math.min(max, value));
-}
-
-function median(values) {
-    if (!values.length) return null;
-
-    const sorted = [...values].sort((a, b) => a - b);
+    const sorted = values.slice().sort((a, b) => a - b);
     const middle = Math.floor(sorted.length / 2);
 
     return sorted.length % 2
-        ? sorted[middle]
-        : (sorted[middle - 1] + sorted[middle]) / 2;
-}
+      ? sorted[middle]
+      : (sorted[middle - 1] + sorted[middle]) / 2;
+  }
 
-function frequencyToCents(frequency, targetFrequency) {
-    if (
-        !Number.isFinite(frequency) ||
-        !Number.isFinite(targetFrequency) ||
-        frequency <= 0 ||
-        targetFrequency <= 0
-    ) {
-        return null;
+  function centsBetween(frequency, target) {
+    return 1200 * Math.log2(frequency / target);
+  }
+
+  function resetStabilization() {
+    recentFrequencies = [];
+    candidateNote = null;
+    candidateCount = 0;
+    smoothedCents = null;
+    smoothingTargetNote = null;
+    lastRawCents = null;
+    inTuneCount = 0;
+    isInTune = false;
+  }
+
+  function setStatus(message, className = "") {
+    el.status.textContent = message;
+    el.status.className =
+      "tuning-status" + (className ? " " + className : "");
+  }
+
+  function resetDisplay(message = "Start the tuner to begin") {
+    el.note.textContent = "—";
+    el.octave.textContent = "Play a string";
+    el.frequency.textContent = "-- Hz";
+    el.cents.textContent = message;
+
+    el.meter.style.left = "50%";
+    el.meter.style.background = "#4aaee8";
+
+    setStatus(running ? "Listening…" : "Ready");
+  }
+
+  function updateStringSelection() {
+    el.stringButtons.forEach(button => {
+      const isSelected =
+        selectedString &&
+        button.dataset.note === selectedString.note;
+
+      button.classList.toggle("selected", Boolean(isSelected));
+      button.setAttribute(
+        "aria-pressed",
+        isSelected ? "true" : "false"
+      );
+    });
+  }
+
+  function makeModeControls() {
+    if (!el.modeControls) return;
+
+    el.modeControls.innerHTML = "";
+
+    [
+      { mode: "auto", label: "Automatic" },
+      { mode: "manual", label: "Manual" }
+    ].forEach(item => {
+      const button = document.createElement("button");
+
+      button.type = "button";
+      button.className =
+        "mode-button" + (item.mode === mode ? " active" : "");
+      button.textContent = item.label;
+      button.dataset.mode = item.mode;
+      button.setAttribute(
+        "aria-pressed",
+        item.mode === mode ? "true" : "false"
+      );
+
+      button.addEventListener("click", () => {
+        setMode(item.mode);
+      });
+
+      el.modeControls.appendChild(button);
+    });
+  }
+
+  function updateModeButtons() {
+    if (!el.modeControls) return;
+
+    el.modeControls
+      .querySelectorAll(".mode-button")
+      .forEach(button => {
+        const active = button.dataset.mode === mode;
+
+        button.classList.toggle("active", active);
+        button.setAttribute(
+          "aria-pressed",
+          active ? "true" : "false"
+        );
+      });
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode === "manual" ? "manual" : "auto";
+
+    if (mode === "auto") {
+      selectedString = null;
     }
 
-    return 1200 * Math.log2(frequency / targetFrequency);
-}
+    updateModeButtons();
+    updateStringSelection();
+    resetStabilization();
 
-function getNoteParts(note) {
-    const match = /^([A-G])(\d)$/.exec(note);
+    resetDisplay(
+      mode === "manual"
+        ? "Choose a string, then play it"
+        : "Play any open string"
+    );
+  }
 
-    if (!match) return { note: "—", octave: "—" };
+  function chooseString(note) {
+    const target = STRINGS.find(item => item.note === note);
+    if (!target) return;
+
+    selectedString = target;
+    mode = "manual";
+
+    updateModeButtons();
+    updateStringSelection();
+    resetStabilization();
+
+    smoothingTargetNote = target.note;
+
+    resetDisplay("Tuning target: " + target.note);
+  }
+
+  function findNearestString(frequency) {
+    let best = STRINGS[0];
+    let bestDistance = Infinity;
+
+    for (const string of STRINGS) {
+      const distance = Math.abs(
+        centsBetween(frequency, string.frequency)
+      );
+
+      if (distance < bestDistance) {
+        best = string;
+        bestDistance = distance;
+      }
+    }
 
     return {
-        note: match[1],
-        octave: match[2]
+      string: best,
+      cents: centsBetween(frequency, best.frequency),
+      distance: bestDistance
     };
-}
+  }
 
-function getFrequencyFromBuffer() {
-    if (!analyser || !timeDomainBuffer) return null;
-
-    analyser.getFloatTimeDomainData(timeDomainBuffer);
-
-    return detectPitchYIN(
-        timeDomainBuffer,
-        audioContext.sampleRate
+  function frequencyToNote(frequency) {
+    const midi = Math.round(
+      69 + 12 * Math.log2(frequency / A4)
     );
-}
 
+    const names = [
+      "C", "C♯", "D", "D♯", "E", "F",
+      "F♯", "G", "G♯", "A", "A♯", "B"
+    ];
 
-/* ==========================================================
-   YIN FUNDAMENTAL FREQUENCY DETECTION
-========================================================== */
+    return {
+      name: names[((midi % 12) + 12) % 12],
+      octave: Math.floor(midi / 12) - 1,
+      midi
+    };
+  }
 
-function detectPitchYIN(buffer, sampleRate) {
-    const size = buffer.length;
+  /*
+   * YIN pitch detection.
+   * The signal is decimated by two to reduce processing.
+   */
+  function detectPitchYIN(input, sampleRate) {
+    const factor = 2;
+    const length = Math.floor(input.length / factor);
 
-    if (size < 2) return null;
+    if (length < 1024) return null;
+
+    const signal = new Float32Array(length);
+    let mean = 0;
+
+    for (let i = 0, j = 0; i < length; i++, j += factor) {
+      signal[i] = input[j];
+      mean += signal[i];
+    }
+
+    mean /= length;
 
     let energy = 0;
 
-    for (let i = 0; i < size; i++) {
-        energy += buffer[i] * buffer[i];
+    for (let i = 0; i < length; i++) {
+      signal[i] -= mean;
+      energy += signal[i] * signal[i];
     }
 
-    if (energy / size < 0.000008) return null;
+    if (energy / length < 0.000012) return null;
 
-    const minTau = Math.max(
-        2,
-        Math.floor(sampleRate / MAX_FREQUENCY)
+    const effectiveRate = sampleRate / factor;
+
+    const minLag = Math.max(
+      2,
+      Math.floor(effectiveRate / MAX_HZ)
     );
 
-    const maxTau = Math.min(
-        Math.floor(sampleRate / MIN_FREQUENCY),
-        Math.floor(size / 2)
+    const maxLag = Math.min(
+      Math.floor(effectiveRate / MIN_HZ),
+      Math.floor(length / 2)
     );
 
-    if (maxTau <= minTau) return null;
+    if (maxLag <= minLag + 2) return null;
 
-    const difference = new Float64Array(maxTau + 1);
-    const cumulativeMean = new Float64Array(maxTau + 1);
+    const difference = new Float32Array(maxLag + 1);
+    const cmnd = new Float32Array(maxLag + 1);
 
-    difference[0] = 1;
-    cumulativeMean[0] = 1;
+    cmnd[0] = 1;
 
-    for (let tau = 1; tau <= maxTau; tau++) {
-        let sum = 0;
+    for (let lag = 1; lag <= maxLag; lag++) {
+      let sum = 0;
+      const limit = length - lag;
 
-        for (let i = 0; i < size - tau; i++) {
-            const delta = buffer[i] - buffer[i + tau];
-            sum += delta * delta;
-        }
+      for (let i = 0; i < limit; i++) {
+        const delta = signal[i] - signal[i + lag];
+        sum += delta * delta;
+      }
 
-        difference[tau] = sum;
+      difference[lag] = sum;
     }
 
     let runningSum = 0;
 
-    for (let tau = 1; tau <= maxTau; tau++) {
-        runningSum += difference[tau];
+    for (let lag = 1; lag <= maxLag; lag++) {
+      runningSum += difference[lag];
 
-        cumulativeMean[tau] = runningSum > 0
-            ? difference[tau] * tau / runningSum
-            : 1;
+      cmnd[lag] = runningSum > 0
+        ? difference[lag] * lag / runningSum
+        : 1;
     }
 
-    const threshold = 0.15;
-    let candidateTau = -1;
+    let bestLag = -1;
 
-    for (let tau = minTau; tau <= maxTau; tau++) {
-        if (cumulativeMean[tau] < threshold) {
-            while (
-                tau + 1 <= maxTau &&
-                cumulativeMean[tau + 1] < cumulativeMean[tau]
-            ) {
-                tau++;
-            }
-
-            candidateTau = tau;
-            break;
-        }
-    }
-
-    if (candidateTau === -1) {
-        let lowest = Infinity;
-
-        for (let tau = minTau; tau <= maxTau; tau++) {
-            if (cumulativeMean[tau] < lowest) {
-                lowest = cumulativeMean[tau];
-                candidateTau = tau;
-            }
+    for (let lag = minLag; lag < maxLag; lag++) {
+      if (cmnd[lag] < YIN_THRESHOLD) {
+        while (
+          lag + 1 < maxLag &&
+          cmnd[lag + 1] < cmnd[lag]
+        ) {
+          lag++;
         }
 
-        if (lowest > 0.30) return null;
+        bestLag = lag;
+        break;
+      }
     }
 
-    // Parabolic interpolation improves frequency precision.
-    const left = Math.max(minTau, candidateTau - 1);
-    const right = Math.min(maxTau, candidateTau + 1);
+    if (bestLag < 0) {
+      let bestValue = Infinity;
 
-    const y1 = cumulativeMean[left];
-    const y2 = cumulativeMean[candidateTau];
-    const y3 = cumulativeMean[right];
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        if (cmnd[lag] < bestValue) {
+          bestValue = cmnd[lag];
+          bestLag = lag;
+        }
+      }
 
-    const denominator = 2 * (2 * y2 - y1 - y3);
-
-    let refinedTau = candidateTau;
-
-    if (denominator !== 0 && left !== right) {
-        refinedTau += (y1 - y3) / denominator;
+      if (bestValue > 0.32) return null;
     }
 
-    const frequency = sampleRate / refinedTau;
+    const left = Math.max(minLag, bestLag - 1);
+    const right = Math.min(maxLag, bestLag + 1);
+
+    const a = cmnd[left];
+    const b = cmnd[bestLag];
+    const c = cmnd[right];
+
+    const denominator = 2 * (2 * b - a - c);
+
+    const shift = Math.abs(denominator) > 1e-9
+      ? clamp((a - c) / denominator, -1, 1)
+      : 0;
+
+    const refinedLag = bestLag + shift;
+    const frequency = effectiveRate / refinedLag;
+    const clarity = 1 - b;
 
     if (
-        !Number.isFinite(frequency) ||
-        frequency < MIN_FREQUENCY ||
-        frequency > MAX_FREQUENCY
+      !Number.isFinite(frequency) ||
+      frequency < MIN_HZ ||
+      frequency > MAX_HZ ||
+      clarity < 0.55
     ) {
-        return null;
+      return null;
     }
 
-    const confidence = 1 - cumulativeMean[candidateTau];
+    return { frequency, clarity };
+  }
 
-    if (confidence < MIN_CONFIDENCE) return null;
+  /*
+   * Reject isolated, implausible jumps, but allow a genuine pitch
+   * change to be accepted after repeated matching readings.
+   */
+  function acceptReading(frequency, clarity) {
+    if (clarity < MIN_PITCH_CLARITY) return null;
 
-    return {
-        frequency,
-        confidence
-    };
-}
+    const proposedMidi = frequencyToNote(frequency).midi;
 
-
-/* ==========================================================
-   HARMONIC AND CONTINUITY VERIFICATION
-========================================================== */
-
-function verifyPitch(candidate) {
-    if (!candidate) return null;
-
-    let frequency = candidate.frequency;
-
-    if (lastFrequency !== null) {
-        const ratio = frequency / lastFrequency;
-
-        if (ratio > 1.85 && ratio < 2.15) {
-            const halfFrequency = frequency / 2;
-            if (halfFrequency >= MIN_FREQUENCY && halfFrequency <= MAX_FREQUENCY) {
-                frequency = halfFrequency;
-            }
-        } 
-        else if (ratio > 0.46 && ratio < 0.54) {
-            const doubleFrequency = frequency * 2;
-            if (doubleFrequency >= MIN_FREQUENCY && doubleFrequency <= MAX_FREQUENCY) {
-                frequency = doubleFrequency;
-            }
-        }
-    }
-
-    return {
-        frequency,
-        confidence: candidate.confidence
-    };
-}
-
-
-/* ==========================================================
-   STRING DETECTION
-========================================================== */
-
-function findNearestString(frequency) {
-    if (!Number.isFinite(frequency) || frequency <= 0) {
-        return null;
-    }
-
-    let nearest = null;
-    let smallestDistance = Infinity;
-
-    for (const guitarString of GUITAR_STRINGS) {
-        const cents = Math.abs(
-            frequencyToCents(frequency, guitarString.frequency)
-        );
-
-        if (cents < smallestDistance) {
-            smallestDistance = cents;
-            nearest = guitarString;
-        }
-    }
-
-    return nearest;
-}
-
-function detectString(frequency) {
-    if (tuningMode === "manual" && selectedString) {
-        return selectedString;
-    }
-
-    if (lockedString) {
-        const cents = Math.abs(
-            frequencyToCents(
-                frequency,
-                lockedString.frequency
-            )
-        );
-
-        if (cents <= 100) return lockedString;
-    }
-
-    return findNearestString(frequency);
-}
-
-
-/* ==========================================================
-   FILTERING AND SMOOTHING
-========================================================== */
-
-function filterFrequency(frequency) {
-    if (!Number.isFinite(frequency) || frequency <= 0) {
-        return null;
-    }
-
-    if (lastFrequency !== null) {
-        const centsJump = Math.abs(
-            frequencyToCents(frequency, lastFrequency)
-        );
-
-        if (centsJump > 750 && stableFrames > 1) {
-            return null;
-        }
-    }
-
-    frequencyHistory.push(frequency);
-
-    if (frequencyHistory.length > HISTORY_SIZE) {
-        frequencyHistory.shift();
-    }
-
-    const medianFrequency = median(frequencyHistory);
-
-    if (medianFrequency === null) return null;
-
-    if (smoothedFrequency === null) {
-        smoothedFrequency = medianFrequency;
+    if (candidateNote === proposedMidi) {
+      candidateCount++;
     } else {
-        const alpha = 0.35;
-
-        smoothedFrequency = Math.exp(
-            Math.log(smoothedFrequency) * (1 - alpha) +
-            Math.log(medianFrequency) * alpha
-        );
+      candidateNote = proposedMidi;
+      candidateCount = 1;
     }
 
-    lastFrequency = smoothedFrequency;
-
-    return smoothedFrequency;
-}
-
-function resetFrequencyHistory() {
-    frequencyHistory = [];
-    lastFrequency = null;
-    smoothedFrequency = null;
-    lastDetectedString = null;
-    stableFrames = 0;
-    inTune = false;
-}
-
-
-/* ==========================================================
-   DISPLAY
-========================================================== */
-
-function setStatus(message, className) {
-    if (!tuningStatus) return;
-
-    tuningStatus.textContent = message;
-    tuningStatus.className = "tuning-status";
-
-    if (className) {
-        tuningStatus.classList.add(className);
-    }
-}
-
-function resetDisplay() {
-    if (detectedNote) detectedNote.textContent = "—";
-    if (detectedOctave) detectedOctave.textContent = "—";
-    if (detectedFrequency) detectedFrequency.textContent = "0.0 Hz";
-    if (centsDisplay) centsDisplay.textContent = "—";
-
-    if (meterIndicator) {
-        meterIndicator.style.left = "50%";
+    if (candidateCount < REQUIRED_STABLE_READINGS) {
+      return null;
     }
 
-    setStatus("Ready", "");
+    if (recentFrequencies.length) {
+      const previousMedian = median(recentFrequencies);
+      const jump = Math.abs(
+        centsBetween(frequency, previousMedian)
+      );
 
-    stringButtons.forEach(button => {
-        button.classList.remove("selected", "in-tune");
-    });
-}
-
-function updateMeter(cents) {
-    if (!meterIndicator) return;
-
-    const normalized = clamp(cents / MAX_CENTS, -1, 1);
-    const position = 50 + normalized * 45;
-
-    meterIndicator.style.left = `${position}%`;
-}
-
-function updateStringButtons(activeString) {
-    stringButtons.forEach(button => {
-        const isSelected =
-            button.dataset.note === activeString?.note;
-
-        button.classList.toggle("selected", isSelected);
-        button.classList.toggle(
-            "in-tune",
-            isSelected && inTune
-        );
-    });
-}
-
-function updateDisplay(frequency, guitarString) {
-    if (!guitarString) return;
-
-    const parts = getNoteParts(guitarString.note);
-    const cents = frequencyToCents(
-        frequency,
-        guitarString.frequency
-    );
-
-    if (cents === null) return;
-
-    if (detectedNote) detectedNote.textContent = parts.note;
-    if (detectedOctave) detectedOctave.textContent = parts.octave;
-
-    if (detectedFrequency) {
-        detectedFrequency.textContent =
-            `${frequency.toFixed(1)} Hz`;
-    }
-
-    if (centsDisplay) {
-        const roundedCents = Math.round(cents);
-        const sign = roundedCents > 0 ? "+" : "";
-
-        centsDisplay.textContent =
-            `${sign}${roundedCents} cents`;
-    }
-
-    updateMeter(cents);
-
-    if (inTune) {
-        if (Math.abs(cents) > IN_TUNE_EXIT) {
-            inTune = false;
+      if (jump > MAX_ACCEPTED_JUMP_CENTS) {
+        // Treat the jump as a new candidate instead of mixing it
+        // with the old pitch. Repeated readings can confirm it.
+        if (candidateCount < REQUIRED_STABLE_READINGS + 2) {
+          return null;
         }
-    } else if (Math.abs(cents) <= IN_TUNE_ENTER) {
-        inTune = true;
+
+        recentFrequencies = [];
+      }
     }
 
-    if (inTune) {
-        setStatus("In Tune", "in-tune");
-    } else if (cents < 0) {
-        setStatus("Tune Up", "too-low");
+    recentFrequencies.push(frequency);
+
+    if (recentFrequencies.length > MAX_WINDOW) {
+      recentFrequencies.shift();
+    }
+
+    return median(recentFrequencies);
+  }
+
+  function updateMeter(cents) {
+    const stableCents =
+      Math.abs(cents) <= ZERO_DEADBAND_CENTS ? 0 : cents;
+
+    const visualCents = clamp(stableCents, -50, 50);
+
+    el.meter.style.left = (50 + visualCents) + "%";
+
+    if (isInTune) {
+      el.meter.style.background = "#32a568";
+    } else if (stableCents < 0) {
+      el.meter.style.background = "#4aaee8";
     } else {
-        setStatus("Tune Down", "too-high");
+      el.meter.style.background = "#d9534f";
+    }
+  }
+
+  function showPitch(frequency) {
+    const note = frequencyToNote(frequency);
+    const nearest = findNearestString(frequency);
+
+    const target =
+      mode === "manual" && selectedString
+        ? selectedString
+        : nearest.string;
+
+    if (mode === "auto") {
+      selectedString = nearest.string;
+      updateStringSelection();
     }
 
-    updateStringButtons(guitarString);
-}
+    const rawCents = centsBetween(frequency, target.frequency);
 
+    if (
+      smoothingTargetNote !== target.note ||
+      smoothedCents === null
+    ) {
+      smoothingTargetNote = target.note;
+      smoothedCents = rawCents;
+      lastRawCents = rawCents;
+    } else {
+      const change = Math.abs(rawCents - lastRawCents);
+      const alpha = change > 5 ? FAST_ALPHA : SLOW_ALPHA;
 
-/* ==========================================================
-   AUTOMATIC / MANUAL CONTROLS
-========================================================== */
-
-function createModeControls() {
-    if (!stringsSection) return;
-
-    if (document.getElementById("tuning-mode-controls")) {
-        return;
+      smoothedCents += alpha * (rawCents - smoothedCents);
+      lastRawCents = rawCents;
     }
 
-    const container = document.createElement("div");
-    container.id = "tuning-mode-controls";
-    container.className = "tuning-mode-controls";
+    const displayCents =
+      Math.abs(smoothedCents) <= ZERO_DEADBAND_CENTS
+        ? 0
+        : smoothedCents;
 
-    const heading = document.createElement("div");
-    heading.className = "tuning-mode-buttons";
+    const normalizedNoteName = value =>
+      value.replace("♯", "#");
 
-    const autoButton = document.createElement("button");
-    autoButton.type = "button";
-    autoButton.className = "mode-button active";
-    autoButton.dataset.mode = "auto";
-    autoButton.textContent = "Auto Detect";
+    const targetNoteName = target.note.replace(/\d/g, "");
 
-    const manualButton = document.createElement("button");
-    manualButton.type = "button";
-    manualButton.className = "mode-button";
-    manualButton.dataset.mode = "manual";
-    manualButton.textContent = "Manual";
+    const noteMatchesTarget =
+      normalizedNoteName(note.name) ===
+      normalizedNoteName(targetNoteName);
 
-    heading.append(autoButton, manualButton);
-    container.appendChild(heading);
+    const withinEnterRange =
+      Math.abs(displayCents) <= STATUS_ENTER_CENTS;
 
-    stringsSection.insertBefore(
-        container,
-        stringsSection.firstChild
+    const withinLeaveRange =
+      Math.abs(displayCents) <= STATUS_LEAVE_CENTS;
+
+    if (isInTune) {
+      if (!withinLeaveRange) {
+        isInTune = false;
+        inTuneCount = 0;
+      }
+    } else if (withinEnterRange) {
+      inTuneCount++;
+
+      if (inTuneCount >= REQUIRED_IN_TUNE_READINGS) {
+        isInTune = true;
+      }
+    } else {
+      inTuneCount = 0;
+    }
+
+    el.note.textContent = note.name;
+    el.octave.textContent = "Octave " + note.octave;
+    el.frequency.textContent = frequency.toFixed(2) + " Hz";
+
+    updateMeter(displayCents);
+
+    const signedCents =
+      (displayCents > 0 ? "+" : "") +
+      displayCents.toFixed(1);
+
+    el.cents.textContent =
+      mode === "manual"
+        ? signedCents + " cents · Target " + target.note
+        : signedCents + " cents · Nearest string " + target.note;
+
+    const validTarget =
+      mode === "manual" ||
+      noteMatchesTarget ||
+      nearest.distance <= 45;
+
+    if (isInTune && validTarget) {
+      setStatus("In Tune", "in-tune");
+    } else if (displayCents < 0) {
+      setStatus("Too Low", "flat");
+    } else {
+      setStatus("Too High", "sharp");
+    }
+  }
+
+  function handleLostSignal() {
+    if (Date.now() - lastGoodReadingAt <= SIGNAL_LOSS_MS) return;
+
+    resetStabilization();
+
+    if (mode === "auto") {
+      selectedString = null;
+      updateStringSelection();
+    }
+
+    resetDisplay("Play a clear, single string");
+    lastGoodReadingAt = Date.now();
+  }
+
+  function analysisLoop(timestamp) {
+    if (!running || !analyser || !audioBuffer) return;
+
+    animationFrame = requestAnimationFrame(analysisLoop);
+
+    if (timestamp - lastAnalysisTime < ANALYSIS_INTERVAL_MS) {
+      return;
+    }
+
+    lastAnalysisTime = timestamp;
+
+    analyser.getFloatTimeDomainData(audioBuffer);
+
+    const result = detectPitchYIN(
+      audioBuffer,
+      audioContext.sampleRate
     );
 
-    autoButton.addEventListener("click", () => {
-        setTuningMode("auto");
-    });
-
-    manualButton.addEventListener("click", () => {
-        setTuningMode("manual");
-    });
-}
-
-function setTuningMode(mode) {
-    tuningMode = mode === "manual" ? "manual" : "auto";
-
-    if (tuningMode === "auto") {
-        selectedString = null;
-        lockedString = null;
-    } else if (!selectedString) {
-        selectedString = GUITAR_STRINGS[0];
+    if (!result) {
+      handleLostSignal();
+      return;
     }
 
-    const controls = document.querySelectorAll(
-        "#tuning-mode-controls .mode-button"
+    const stableFrequency = acceptReading(
+      result.frequency,
+      result.clarity
     );
 
-    controls.forEach(button => {
-        button.classList.toggle(
-            "active",
-            button.dataset.mode === tuningMode
-        );
-    });
-
-    resetFrequencyHistory();
-    updateStringButtons(selectedString);
-}
-
-function selectString(note, frequency) {
-    const guitarString = GUITAR_STRINGS.find(item =>
-        item.note === note &&
-        Math.abs(item.frequency - frequency) < 0.1
-    );
-
-    if (!guitarString) return;
-
-    selectedString = guitarString;
-    lockedString = guitarString;
-    tuningMode = "manual";
-
-    document.querySelectorAll(
-        "#tuning-mode-controls .mode-button"
-    ).forEach(button => {
-        button.classList.toggle(
-            "active",
-            button.dataset.mode === "manual"
-        );
-    });
-
-    resetFrequencyHistory();
-    updateStringButtons(guitarString);
-
-    if (microphoneStatus && isRunning) {
-        microphoneStatus.textContent =
-            `Tuning ${guitarString.note} — pluck the string`;
-    }
-}
-
-
-/* ==========================================================
-   DETECTION LOOP
-========================================================== */
-
-function detectionLoop() {
-    if (!isRunning || isClosing || !analyser) return;
-
-    const now = performance.now();
-
-    if (now - lastUiUpdate >= 35) {
-        lastUiUpdate = now;
-
-        const candidate = getFrequencyFromBuffer();
-        const verified = verifyPitch(candidate);
-
-        if (verified) {
-            const guitarStringBeforeFilter = detectString(verified.frequency);
-
-            if (guitarStringBeforeFilter && lastDetectedString !== guitarStringBeforeFilter.note) {
-                frequencyHistory = [];
-                lastFrequency = null;
-                smoothedFrequency = null;
-                stableFrames = 0;
-            }
-
-            const frequency = filterFrequency(verified.frequency);
-
-            if (frequency !== null) {
-                const guitarString = detectString(frequency);
-
-                if (guitarString) {
-                    if (
-                        lastDetectedString === guitarString.note
-                    ) {
-                        stableFrames++;
-                    } else {
-                        lastDetectedString = guitarString.note;
-                        stableFrames = 0;
-                        inTune = false;
-                    }
-
-                    lastValidDetection = now;
-                    updateDisplay(frequency, guitarString);
-
-                    if (microphoneStatus) {
-                        microphoneStatus.textContent =
-                            tuningMode === "manual"
-                                ? `Manual mode — ${guitarString.note}`
-                                : "Listening — pluck a string";
-                    }
-                }
-            }
-        } else if (
-            lastValidDetection &&
-            now - lastValidDetection > 1200
-        ) {
-            if (microphoneStatus) {
-                microphoneStatus.textContent =
-                    "Listening — pluck a string";
-            }
-        }
+    if (stableFrequency === null) {
+      handleLostSignal();
+      return;
     }
 
-    animationFrame = requestAnimationFrame(detectionLoop);
-}
+    lastGoodReadingAt = Date.now();
+    showPitch(stableFrequency);
+  }
 
+  async function startTuner() {
+    if (running || starting) return;
 
-/* ==========================================================
-   START TUNER
-========================================================== */
-
-async function startTuner() {
-    if (isRunning || isStarting || isClosing) return;
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-        if (microphoneStatus) {
-            microphoneStatus.textContent =
-                "Microphone access is not supported by this browser.";
-        }
-
-        setStatus("Microphone unavailable", "error");
-        return;
+    if (
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
+      el.mic.textContent =
+        "Microphone access is not available in this browser.";
+      setStatus("Microphone unavailable");
+      return;
     }
 
-    isStarting = true;
-    const requestId = ++startRequestId;
+    starting = true;
+    const token = ++sessionToken;
 
-    if (startButton) {
-        startButton.disabled = true;
-        startButton.textContent = "Requesting Microphone…";
-    }
-
-    if (microphoneStatus) {
-        microphoneStatus.textContent =
-            "Please allow microphone access.";
-    }
-
-    let requestedStream = null;
-    let requestedContext = null;
+    el.start.disabled = true;
+    el.start.textContent = "Starting…";
+    el.mic.textContent = "Requesting microphone permission…";
 
     try {
-        requestedStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-                echoCancellation: false,
-                noiseSuppression: false,
-                autoGainControl: false,
-                channelCount: 1
-            }
-        });
-
-        if (
-            isClosing ||
-            requestId !== startRequestId
-        ) {
-            requestedStream.getTracks().forEach(track => track.stop());
-            return;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: { ideal: 1 }
         }
+      });
 
-        const AudioContextClass =
-            window.AudioContext || window.webkitAudioContext;
+      if (token !== sessionToken) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
 
-        if (!AudioContextClass) {
-            throw new Error("AudioContext is not supported.");
-        }
+      mediaStream = stream;
 
-        // Explicit sample rate alignment for Android WebView stability
-        try {
-            requestedContext = new AudioContextClass({ sampleRate: 44100 });
-        } catch (e) {
-            requestedContext = new AudioContextClass();
-        }
+      const AudioContextClass =
+        window.AudioContext || window.webkitAudioContext;
 
-        if (requestedContext.state === "suspended") {
-            await requestedContext.resume();
-        }
-
-        if (
-            isClosing ||
-            requestId !== startRequestId
-        ) {
-            requestedStream.getTracks().forEach(track => track.stop());
-            await requestedContext.close().catch(() => {});
-            return;
-        }
-
-        const requestedAnalyser =
-            requestedContext.createAnalyser();
-
-        requestedAnalyser.fftSize = FFT_SIZE;
-        requestedAnalyser.smoothingTimeConstant = 0.02;
-
-        const requestedSource =
-            requestedContext.createMediaStreamSource(
-                requestedStream
-            );
-
-        requestedSource.connect(requestedAnalyser);
-
-        microphoneStream = requestedStream;
-        audioContext = requestedContext;
-        analyser = requestedAnalyser;
-        microphoneSource = requestedSource;
-
-        timeDomainBuffer = new Float32Array(
-            analyser.fftSize
+      if (!AudioContextClass) {
+        throw new Error(
+          "Audio processing is not supported on this device."
         );
+      }
 
-        spectrumBuffer = new Float32Array(
-            analyser.frequencyBinCount
-        );
+      audioContext = new AudioContextClass();
 
-        resetFrequencyHistory();
+      if (audioContext.state === "suspended") {
+        await audioContext.resume();
+      }
 
-        isRunning = true;
-        lastValidDetection = 0;
-        lastUiUpdate = 0;
+      sourceNode =
+        audioContext.createMediaStreamSource(mediaStream);
 
-        if (startButton) {
-            startButton.disabled = false;
-            startButton.textContent = "■ Stop Tuner";
-            startButton.classList.add("running");
-        }
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = 4096;
+      analyser.smoothingTimeConstant = 0;
+      analyser.minDecibels = -100;
+      analyser.maxDecibels = -10;
 
-        if (microphoneStatus) {
-            microphoneStatus.textContent =
-                "Listening — pluck a string";
-        }
+      sourceNode.connect(analyser);
+      audioBuffer = new Float32Array(analyser.fftSize);
 
-        setStatus("Listening", "");
-        animationFrame = requestAnimationFrame(detectionLoop);
+      running = true;
+      starting = false;
 
+      resetStabilization();
+
+      lastGoodReadingAt = Date.now();
+      lastAnalysisTime = 0;
+
+      el.start.disabled = false;
+      el.start.textContent = "Stop Tuner";
+      el.start.classList.add("running");
+
+      el.mic.textContent =
+        "Microphone active · " +
+        Math.round(audioContext.sampleRate / 1000) +
+        " kHz";
+
+      resetDisplay(
+        mode === "manual" && selectedString
+          ? "Play " + selectedString.note
+          : "Play any open guitar string"
+      );
+
+      animationFrame = requestAnimationFrame(analysisLoop);
     } catch (error) {
-        if (requestedStream) {
-            requestedStream.getTracks().forEach(track => track.stop());
-        }
+      await releaseAudioResources();
 
-        if (requestedContext && requestedContext.state !== "closed") {
-            await requestedContext.close().catch(() => {});
-        }
+      running = false;
+      starting = false;
 
-        if (!isClosing && requestId === startRequestId) {
-            console.error("Guitar tuner:", error);
+      el.start.disabled = false;
+      el.start.textContent = "Start Tuner";
+      el.start.classList.remove("running");
 
-            if (microphoneStatus) {
-                microphoneStatus.textContent =
-                    error.name === "NotAllowedError"
-                        ? "Microphone permission was denied."
-                        : "Unable to start the tuner. Please try again.";
-            }
+      const message =
+        error && error.name === "NotAllowedError"
+          ? "Microphone permission denied. Allow microphone access in your device settings."
+          : error && error.name === "NotFoundError"
+            ? "No microphone was found on this device."
+            : error && error.message
+              ? error.message
+              : "Unable to start the microphone.";
 
-            setStatus("Unable to start", "error");
-        }
-
-    } finally {
-        if (requestId === startRequestId) {
-            isStarting = false;
-
-            if (startButton && !isClosing) {
-                startButton.disabled = false;
-
-                if (!isRunning) {
-                    startButton.textContent = "🎤 Start Tuner";
-                    startButton.classList.remove("running");
-                }
-            }
-        }
+      el.mic.textContent = message;
+      setStatus("Could not start");
     }
-}
+  }
 
-
-/* ==========================================================
-   STOP TUNER AND RELEASE AUDIO RESOURCES
-========================================================== */
-
-async function stopTuner() {
-    startRequestId++;
-
-    isRunning = false;
-    isStarting = false;
-
-    if (animationFrame !== null) {
-        cancelAnimationFrame(animationFrame);
-        animationFrame = null;
+  async function releaseAudioResources() {
+    if (animationFrame) {
+      cancelAnimationFrame(animationFrame);
     }
 
-    if (microphoneSource) {
+    animationFrame = 0;
+
+    if (sourceNode) {
+      try {
+        sourceNode.disconnect();
+      } catch (_) {}
+    }
+
+    if (analyser) {
+      try {
+        analyser.disconnect();
+      } catch (_) {}
+    }
+
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(track => {
         try {
-            microphoneSource.disconnect();
+          track.stop();
         } catch (_) {}
-
-        microphoneSource = null;
+      });
     }
 
-    if (microphoneStream) {
-        microphoneStream.getTracks().forEach(track => {
-            try {
-                track.stop();
-            } catch (_) {}
-        });
-
-        microphoneStream = null;
-    }
+    mediaStream = null;
+    sourceNode = null;
+    analyser = null;
+    audioBuffer = null;
 
     if (audioContext) {
-        const contextToClose = audioContext;
-        audioContext = null;
+      const context = audioContext;
+      audioContext = null;
 
-        if (contextToClose.state !== "closed") {
-            try {
-                await contextToClose.close();
-            } catch (_) {}
+      try {
+        if (context.state !== "closed") {
+          await context.close();
         }
+      } catch (_) {}
     }
+  }
 
-    analyser = null;
-    timeDomainBuffer = null;
-    spectrumBuffer = null;
+  async function stopTuner(updateUi = true) {
+    sessionToken++;
+    running = false;
+    starting = false;
 
-    resetFrequencyHistory();
-    resetDisplay();
+    await releaseAudioResources();
+    resetStabilization();
 
-    if (startButton && !isClosing) {
-        startButton.disabled = false;
-        startButton.textContent = "🎤 Start Tuner";
-        startButton.classList.remove("running");
+    if (updateUi) {
+      el.start.disabled = false;
+      el.start.textContent = "Start Tuner";
+      el.start.classList.remove("running");
+
+      el.mic.textContent = "Microphone is off";
+      resetDisplay("Start the tuner to begin");
     }
+  }
 
-    if (microphoneStatus && !isClosing) {
-        microphoneStatus.textContent =
-            "Press Start Tuner to begin";
-    }
-}
-
-
-/* ==========================================================
-   PAGE / OVERLAY LIFECYCLE
-========================================================== */
-
-function cleanupForPageExit() {
-    if (isClosing) return;
-
-    isClosing = true;
-    startRequestId++;
-
-    isRunning = false;
-    isStarting = false;
-
-    if (animationFrame !== null) {
-        cancelAnimationFrame(animationFrame);
-        animationFrame = null;
-    }
-
-    if (microphoneSource) {
-        try {
-            microphoneSource.disconnect();
-        } catch (_) {}
-
-        microphoneSource = null;
-    }
-
-    if (microphoneStream) {
-        microphoneStream.getTracks().forEach(track => {
-            try {
-                track.stop();
-            } catch (_) {}
-        });
-
-        microphoneStream = null;
-    }
-
-    if (audioContext) {
-        const contextToClose = audioContext;
-        audioContext = null;
-
-        if (contextToClose.state !== "closed") {
-            contextToClose.close().catch(() => {});
-        }
-    }
-
-    analyser = null;
-    timeDomainBuffer = null;
-    spectrumBuffer = null;
-}
-
-window.addEventListener("pagehide", cleanupForPageExit);
-window.addEventListener("beforeunload", cleanupForPageExit);
-
-
-/* ==========================================================
-   EVENT LISTENERS
-========================================================== */
-
-if (startButton) {
-    startButton.addEventListener("click", () => {
-        if (isRunning || isStarting) {
-            stopTuner();
-        } else {
-            startTuner();
-        }
-    });
-}
-
-stringButtons.forEach(button => {
-    button.addEventListener("click", () => {
-        selectString(
-            button.dataset.note,
-            Number(button.dataset.frequency)
-        );
-    });
-});
-
-
-/* ==========================================================
-   INITIALIZATION
-========================================================== */
-
-createModeControls();
-resetDisplay();
-
-if (microphoneStatus) {
-    microphoneStatus.textContent =
-        "Press Start Tuner to begin";
-}
-
-window.handleLayerVisibility = async function (isTop) {
-    if (!isTop) {
-        if (isRunning) {
-            await stopTuner();
-        }
+  el.start.addEventListener("click", () => {
+    if (running || starting) {
+      void stopTuner();
     } else {
-        resetDisplay();
-        if (microphoneStatus) {
-            microphoneStatus.textContent = "Press Start Tuner to begin";
-        }
+      void startTuner();
     }
-};
+  });
+
+  el.stringButtons.forEach(button => {
+    button.addEventListener("click", () => {
+      chooseString(button.dataset.note);
+    });
+  });
+
+  window.addEventListener("pagehide", () => {
+    void stopTuner(false);
+  });
+
+  window.addEventListener("beforeunload", () => {
+    void stopTuner(false);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (
+      document.visibilityState === "hidden" &&
+      running
+    ) {
+      void stopTuner();
+    }
+  });
+
+  makeModeControls();
+  updateStringSelection();
+  resetDisplay();
+})();
