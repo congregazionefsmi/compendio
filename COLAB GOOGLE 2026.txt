@@ -1,8 +1,9 @@
-# CELL 1: Install Node.js 20, Java 17, Modern Gradle 8.5 & Android SDK 36
+
+# CELL 1: Install Node.js 20, Java 17, Modern Gradle 8.14.2 & Android SDK 36
 import os
 import shutil
 
-print("📦 Installing Java 17, Node.js 20, Gradle, and Android SDK 36...")
+print("📦 Installing Java 17, Node.js 20, Gradle 8.14.2, and Android SDK 36...")
 !apt-get update -qq
 !apt-get install -y -qq curl unzip wget openjdk-17-jdk > /dev/null
 
@@ -17,12 +18,15 @@ os.environ["PATH"] = os.environ["JAVA_HOME"] + "/bin:" + os.environ["PATH"]
 # Install Cordova globally
 !npm install -g cordova > /dev/null
 
-# Download and install modern Gradle 8.5
-if os.path.exists("/content/gradle-8.5"):
-    shutil.rmtree("/content/gradle-8.5")
-!wget -q https://services.gradle.org/distributions/gradle-8.5-bin.zip -O /content/gradle.zip
+# Cleanly install Gradle 8.14.2 (Required for cordova-android 15+)
+if os.path.exists("/content/gradle"):
+    shutil.rmtree("/content/gradle")
+if os.path.exists("/content/gradle-8.14.2"):
+    shutil.rmtree("/content/gradle-8.14.2")
+
+!wget -q https://services.gradle.org/distributions/gradle-8.14.2-bin.zip -O /content/gradle.zip
 !unzip -q /content/gradle.zip -d /content/
-!mv /content/gradle-8.5 /content/gradle
+!mv /content/gradle-8.14.2 /content/gradle
 !rm -f /content/gradle.zip
 
 # Set up Android SDK environment inside Colab
@@ -39,7 +43,7 @@ if os.path.exists("/content/android-sdk/cmdline-tools"):
 !mv /content/temp_tools/cmdline-tools/* /content/android-sdk/cmdline-tools/latest/
 !rm -rf /content/cmdtools.zip /content/temp_tools
 
-# Configure PATH with Gradle 8.5 and Android SDK tools
+# Configure PATH with Gradle and Android SDK tools
 os.environ["PATH"] = (
     "/content/gradle/bin:"
     + "/content/android-sdk/cmdline-tools/latest/bin:"
@@ -51,7 +55,7 @@ os.environ["PATH"] = (
 !yes | sdkmanager --sdk_root=/content/android-sdk --licenses > /dev/null 2>&1
 !sdkmanager --sdk_root=/content/android-sdk "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null
 
-print("\n✓ Environment successfully configured with Android SDK 36!")
+print("\n✓ Environment successfully configured with Android SDK 36 and Gradle 8.14.2!")
 print("• Node version:")
 !node -v
 print("• Java version:")
@@ -80,10 +84,7 @@ print("• Gradle version:")
 
 
 
-PART 2:
-
-
-# CELL 2: Read app-config.json, Configure Project, Link SDK & Build APK with Native Back-Press Interceptor
+# CELL 2: Read app-config.json, Configure Project, Link SDK, Inject cordova.js, Verify XMLs & Build APK
 
 import os
 import json
@@ -93,7 +94,7 @@ import xml.etree.ElementTree as ET
 # ==========================================
 # ⚙️ CONFIGURATION: Change this to ANY repository URL!
 # ==========================================
-GITHUB_REPO_URL = "https://github.com/peterpbgarcia/porto.git"
+GITHUB_REPO_URL = "https://github.com/congregazionefsmi/compendio.git"
 
 # Ensure all environment variables (Java, Gradle, Android SDK) are fully active
 os.environ["JAVA_HOME"] = "/usr/lib/jvm/java-17-openjdk-amd64"
@@ -156,7 +157,36 @@ for unwanted in ['.git', 'app-config.json', 'README.md']:
         else:
             os.remove(unwanted_path)
 
-# 4. Configure config.xml with App Icon, Splash, Status Bar, and Native Allow-Intents
+# ==========================================
+# 💉 AUTOMATICALLY INJECT cordova.js INTO ALL HTML FILES
+# ==========================================
+www_dir = f"/content/{PROJECT_DIR_NAME}/www"
+injected_count = 0
+
+for root, dirs, files in os.walk(www_dir):
+    for file in files:
+        if file.endswith(".html"):
+            html_path = os.path.join(root, file)
+            with open(html_path, "r", encoding="utf-8") as f:
+                html_content = f.read()
+
+            # Inject only if cordova.js isn't already present
+            if "cordova.js" not in html_content:
+                if "<head>" in html_content:
+                    html_content = html_content.replace("<head>", "<head>\n    <script src=\"cordova.js\"></script>")
+                elif "<HEAD>" in html_content:
+                    html_content = html_content.replace("<HEAD>", "<HEAD>\n    <script src=\"cordova.js\"></script>")
+                else:
+                    html_content = "<script src=\"cordova.js\"></script>\n" + html_content
+
+                with open(html_path, "w", encoding="utf-8") as f:
+                    f.write(html_content)
+                injected_count += 1
+                print(f"  [INJECTED] cordova.js added to: {file}")
+
+print(f"✓ Successfully injected cordova.js into {injected_count} HTML file(s)!\n")
+
+# 4. Configure config.xml with App Icon, Splash, Status Bar, and Expanded Native Allow-Intents
 %cd /content/{PROJECT_DIR_NAME}
 config_xml_path = f"/content/{PROJECT_DIR_NAME}/config.xml"
 if os.path.exists(config_xml_path):
@@ -173,9 +203,14 @@ if os.path.exists(config_xml_path):
     <preference name="FadeSplashScreenDuration" value="300" />
     <preference name="SplashMaintainAspectRatio" value="true" />
 
-    <!-- Native OS Handlers for Phone and Email -->
+    <!-- Expanded Native OS Handlers & Local File Navigation -->
     <allow-intent href="tel:*" />
     <allow-intent href="mailto:*" />
+    <allow-intent href="http://*/*" />
+    <allow-intent href="https://*/*" />
+    <allow-intent href="file://*/*" />
+    <allow-intent href="content://*/*" />
+    <allow-navigation href="*" />
 
     <platform name="android">
         <preference name="AndroidWindowSplashScreenAnimatedIcon" value="www/{SPLASH_IMAGE_PATH}" />
@@ -187,9 +222,12 @@ if os.path.exists(config_xml_path):
         f.write(content)
     print("✓ Configuration rules injected into config.xml!")
 
-# 5. Add Android Platform & Statusbar Plugin
+# 5. Add Android Platform & Required Native Plugins (Restored file-opener2)
 !cordova platform add android
 !cordova plugin add cordova-plugin-statusbar
+!cordova plugin add cordova-plugin-file
+!cordova plugin add cordova-plugin-file-opener2
+!cordova plugin add cordova-plugin-inappbrowser
 
 # 6. Write local.properties to guarantee Gradle finds the Android SDK
 local_prop_path = f"/content/{PROJECT_DIR_NAME}/platforms/android/local.properties"
@@ -220,7 +258,22 @@ splash_xml_content = """<?xml version="1.0" encoding="utf-8"?>
 with open(os.path.join(res_drawable_dir, "splash_icon.xml"), "w") as f:
     f.write(splash_xml_content)
 
-# 8. Inject Permissions & Modern Android Back-Press Dispatcher fix into AndroidManifest.xml
+# 8. Create provider_paths.xml and inject FileProvider into AndroidManifest.xml
+res_xml_dir = f"/content/{PROJECT_DIR_NAME}/platforms/android/app/src/main/res/xml"
+os.makedirs(res_xml_dir, exist_ok=True)
+
+provider_paths_content = """<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="internal_files" path="." />
+    <cache-path name="internal_cache" path="." />
+    <external-path name="external_files" path="." />
+    <external-cache-path name="external_cache" path="." />
+    <root-path name="storage_root" path="." />
+</paths>
+"""
+with open(os.path.join(res_xml_dir, "provider_paths.xml"), "w") as f:
+    f.write(provider_paths_content)
+
 manifest_path = f"/content/{PROJECT_DIR_NAME}/platforms/android/app/src/main/AndroidManifest.xml"
 if os.path.exists(manifest_path):
     tree = ET.parse(manifest_path)
@@ -231,17 +284,67 @@ if os.path.exists(manifest_path):
     if MIC_PERMISSION:
         for perm in ["android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS"]:
             p = ET.SubElement(root, "uses-permission")
-            p.set(f"{{{android_ns}}}name", perm)
+            p.set("{" + android_ns + "}name", perm)
 
     application_elem = root.find("application")
     if application_elem is not None:
-        application_elem.set(f"{{{android_ns}}}enableOnBackInvokedCallback", "false") # Keep legacy back dispatch active for WebView JS evaluation
+        application_elem.set("{" + android_ns + "}enableOnBackInvokedCallback", "false")
+
+        # Inject FileProvider required by cordova-plugin-file-opener2
+        provider = ET.SubElement(application_elem, "provider")
+        provider.set("{" + android_ns + "}name", "androidx.core.content.FileProvider")
+        provider.set("{" + android_ns + "}authorities", f"{PACKAGE_NAME}.provider")
+        provider.set("{" + android_ns + "}exported", "false")
+        provider.set("{" + android_ns + "}grantUriPermissions", "true")
+
+        meta_data = ET.SubElement(provider, "meta-data")
+        meta_data.set("{" + android_ns + "}name", "android.support.FILE_PROVIDER_PATHS")
+        meta_data.set("{" + android_ns + "}resource", "@xml/provider_paths")
 
     tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
-    print("✓ Manifest updated with back gesture compatibility!")
+    print("✓ Manifest & FileProvider successfully injected!")
 
-# 9. Compile APK with Gradle 8.5
-print(f"\nBuilding offline Android APK for {APP_NAME}...")
+# ==========================================
+# 🔍 VERIFICATION STEP: PRINT XML CONFIGURATIONS
+# ==========================================
+print("\n==========================================")
+print("🔍 VERIFYING GENERATED XML CONFIGURATIONS")
+print("==========================================")
+
+print("--- 1. Checking config.xml allow-intents ---")
+with open(config_xml_path, "r") as f:
+    cfg_txt = f.read()
+    for intent in ["file://*/*", "content://*/*", "http://*/*"]:
+        if intent in cfg_txt:
+            print(f"  [FOUND] Intent rule: {intent}")
+        else:
+            print(f"  [MISSING] Intent rule: {intent}")
+
+print("\n--- 2. Checking AndroidManifest.xml Provider ---")
+if os.path.exists(manifest_path):
+    with open(manifest_path, "r") as f:
+        man_txt = f.read()
+        if "androidx.core.content.FileProvider" in man_txt:
+            print("  [FOUND] FileProvider is registered in AndroidManifest.xml")
+        else:
+            print("  [MISSING] FileProvider NOT found in AndroidManifest.xml")
+        if f"{PACKAGE_NAME}.provider" in man_txt:
+            print(f"  [FOUND] Authority match: {PACKAGE_NAME}.provider")
+        else:
+            print("  [MISSING] Authority match NOT found")
+
+print("\n--- 3. Checking provider_paths.xml ---")
+prov_xml_file = os.path.join(res_xml_dir, "provider_paths.xml")
+if os.path.exists(prov_xml_file):
+    with open(prov_xml_file, "r") as f:
+        print("  [FOUND] provider_paths.xml exists. Content preview:")
+        print("  " + f.read().strip().replace("\n", "\n  "))
+else:
+    print("  [MISSING] provider_paths.xml does not exist!")
+print("==========================================\n")
+
+# 9. Compile APK with Gradle 8.14.2
+print(f"Building offline Android APK for {APP_NAME}...")
 !cordova build android --debug
 print("✓ APK build process completed successfully!")
 
@@ -262,7 +365,12 @@ print("✓ APK build process completed successfully!")
 
 
 
-PART 3
+
+
+
+
+
+
 
 # CELL 3: Download the Generated APK
 import glob
@@ -276,43 +384,6 @@ if apk_files:
     files.download(apk_files[0])
 else:
     print("❌ No APK file found. Please check the build output logs above.")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
