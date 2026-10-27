@@ -122,22 +122,60 @@ function initSongbook() {
     }
 
     /* ==================================================
-       HELPER: HANDLE EXTERNAL PDF OPENING (InAppBrowser _system)
+       HELPER: HANDLE EXTERNAL PDF OPENING (file-opener2)
     ================================================== */
 
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        // Build absolute localhost URL served by Cordova's internal webserver
-        let targetUrl = pdfPath;
-        if (!pdfPath.startsWith('http://') && !pdfPath.startsWith('https://')) {
-            targetUrl = window.location.origin + "/" + (pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath);
-        }
+        // Check if running inside the Cordova Android APK with fileOpener2 available
+        if (window.cordova && window.plugins && window.plugins.fileOpener2) {
+            const fileName = pdfPath.split('/').pop();
+            const absoluteUrl = window.location.origin + "/" + (pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath);
 
-        // Use InAppBrowser with '_system' to hand off directly to native system PDF viewer
-        if (window.cordova && window.open) {
-            window.open(targetUrl, '_system');
+            fetch(absoluteUrl)
+                .then(response => {
+                    if (!response.ok) throw new Error("HTTP error " + response.status);
+                    return response.blob();
+                })
+                .then(blob => {
+                    window.resolveLocalFileSystemURL(cordova.file.dataDirectory, function(dirEntry) {
+                        dirEntry.getFile(fileName, { create: true, exclusive: false }, function(fileEntry) {
+                            fileEntry.createWriter(function(fileWriter) {
+                                fileWriter.onwriteend = function() {
+                                    const filePath = fileEntry.nativeURL.replace("file://", "");
+                                    cordova.plugins.fileOpener2.open(
+                                        filePath,
+                                        "application/pdf",
+                                        {
+                                            error: function(e) {
+                                                console.error("FileOpener2 error:", JSON.stringify(e));
+                                            },
+                                            success: function() {
+                                                console.log("PDF opened successfully via system app");
+                                            }
+                                        }
+                                    );
+                                };
+                                fileWriter.onerror = function(e) {
+                                    console.error("Writer error:", JSON.stringify(e));
+                                };
+                                fileWriter.write(blob);
+                            }, function(err) {
+                                console.error("CreateWriter error:", JSON.stringify(err));
+                            });
+                        }, function(err) {
+                            console.error("GetFile error:", JSON.stringify(err));
+                        });
+                    }, function(err) {
+                        console.error("ResolveDataDir error:", JSON.stringify(err));
+                    });
+                })
+                .catch(err => {
+                    console.error("Fetch PDF error:", err);
+                });
         } else {
+            // Standard Web Browser / PWA fallback
             const isIOSStandalone = 
                 window.navigator.standalone === true || 
                 window.matchMedia('(display-mode: standalone)').matches;
