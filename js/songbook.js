@@ -122,7 +122,7 @@ function initSongbook() {
     }
 
     /* ==================================================
-       HELPER: HANDLE EXTERNAL PDF OPENING (cdvfile resolution)
+       HELPER: HANDLE EXTERNAL PDF OPENING (Clean & Robust)
     ================================================== */
 
     function handleExternalPdfClick(event, pdfPath) {
@@ -131,56 +131,50 @@ function initSongbook() {
         const opener = window.cordova && window.cordova.plugins && window.cordova.plugins.fileOpener2;
 
         if (opener) {
+            const fileName = pdfPath.split('/').pop();
             const cleanPath = pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath;
-            
-            // Try resolving directly from app asset bundle first
-            window.resolveLocalFileSystemURL(cordova.file.applicationDirectory + "www/" + cleanPath, function(fileEntry) {
-                fileEntry.file(function(file) {
-                    opener.open(
-                        fileEntry.nativeURL,
-                        "application/pdf",
-                        {
-                            error: function(e) {
-                                alert("FileOpener2 Error: " + JSON.stringify(e));
-                            },
-                            success: function() {
-                                console.log("PDF opened successfully via system app");
-                            }
-                        }
-                    );
-                }, function(err) {
-                    alert("File Entry Error: " + JSON.stringify(err));
-                });
-            }, function(err) {
-                // Fallback: Copy via cache directory if direct asset read fails
-                const absoluteUrl = window.location.origin + "/" + cleanPath;
-                fetch(absoluteUrl)
-                    .then(response => {
-                        if (!response.ok) throw new Error("HTTP error " + response.status);
-                        return response.blob();
-                    })
-                    .then(blob => {
-                        window.resolveLocalFileSystemURL(cordova.file.cacheDirectory, function(dirEntry) {
-                            dirEntry.getFile(cleanPath.split('/').pop(), { create: true, exclusive: false }, function(fileEntry) {
-                                fileEntry.createWriter(function(fileWriter) {
-                                    fileWriter.onwriteend = function() {
-                                        opener.open(
-                                            fileEntry.nativeURL,
-                                            "application/pdf",
-                                            {
-                                                error: e => alert("Opener Error: " + JSON.stringify(e)),
-                                                success: () => console.log("Opened from cache")
+            const absoluteUrl = window.location.origin + "/" + cleanPath;
+
+            fetch(absoluteUrl)
+                .then(response => {
+                    if (!response.ok) throw new Error("HTTP error " + response.status);
+                    return response.blob();
+                })
+                .then(blob => {
+                    window.resolveLocalFileSystemURL(cordova.file.dataDirectory, function(dirEntry) {
+                        dirEntry.getFile(fileName, { create: true, exclusive: false }, function(fileEntry) {
+                            fileEntry.createWriter(function(fileWriter) {
+                                fileWriter.onwriteend = function() {
+                                    opener.open(
+                                        fileEntry.nativeURL,
+                                        "application/pdf",
+                                        {
+                                            error: function(e) {
+                                                alert("FileOpener2 Error: " + JSON.stringify(e));
+                                            },
+                                            success: function() {
+                                                console.log("PDF opened successfully");
                                             }
-                                        );
-                                    };
-                                    fileWriter.onerror = e => alert("Writer Error: " + JSON.stringify(e));
-                                    fileWriter.write(blob);
-                                }, err => alert("Writer creation error: " + JSON.stringify(err)));
-                            }, err => alert("Cache getFile error: " + JSON.stringify(err)));
-                        }, err => alert("Cache dir error: " + JSON.stringify(err));
-                    })
-                    .catch(fetchErr => alert("Fetch fallback error: " + fetchErr.message));
-            });
+                                        }
+                                    );
+                                };
+                                fileWriter.onerror = function(e) {
+                                    alert("Writer Error: " + JSON.stringify(e));
+                                };
+                                fileWriter.write(blob);
+                            }, function(err) {
+                                alert("CreateWriter Error: " + JSON.stringify(err));
+                            });
+                        }, function(err) {
+                            alert("GetFile Error: " + JSON.stringify(err));
+                        });
+                    }, function(err) {
+                        alert("DataDir Error: " + JSON.stringify(err));
+                    });
+                })
+                .catch(err => {
+                    alert("Fetch Error: " + err.message);
+                });
         } else {
             // Standard Web Browser / PWA fallback
             const isIOSStandalone = 
