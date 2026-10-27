@@ -35,7 +35,7 @@
         }
 
         /* =========================================
-           PDF VIEWPORT (100% Fullscreen)
+            PDF VIEWPORT (100% Fullscreen)
         ========================================= */
 
         .pdf-song-viewport {
@@ -60,46 +60,44 @@
         }
 
         /* =========================================
-           FLOATING GUITAR TUNER BUTTON
-           Matches catalogue & songbook pages
+            INDEPENDENT FLOATING TUNER & AUTO-FADE
         ========================================= */
 
         .floating-menu-wrapper {
             position: fixed;
             right: 16px;
             bottom: 20px;
-            z-index: 1000;
+            z-index: 9999;
             display: flex;
             align-items: flex-end;
             justify-content: flex-end;
             transition: opacity 0.4s ease;
+            touch-action: none; /* Crucial for smooth touch dragging */
+            user-select: none;
+            cursor: grab;
         }
 
-        .floating-main-btn {
+        .floating-menu-wrapper:active {
+            cursor: grabbing;
+        }
+
+        .floating-tuner {
             display: flex;
             align-items: center;
             justify-content: center;
             width: 52px;
             height: 52px;
-            border: none;
-            border-radius: 50%;
             background: #176a9b;
-            color: #FFFFFF;
+            border-radius: 50%;
             box-shadow: 0 4px 16px rgba(23, 106, 155, 0.35);
-            cursor: pointer;
             text-decoration: none;
-            transition: transform 0.2s, background 0.2s;
-            -webkit-tap-highlight-color: transparent;
         }
 
-        .floating-main-btn svg {
+        .floating-tuner svg {
             display: block;
             width: 26px;
             height: 26px;
-        }
-
-        .floating-main-btn:active {
-            transform: scale(0.95);
+            pointer-events: none; /* Ensures SVG doesn't interfere with pointer capture */
         }
 
         /* Inactivity Faded State */
@@ -111,17 +109,16 @@
             opacity: 1;
         }
 
-        /* Desktop expansion */
         @media (min-width: 601px) {
             .floating-menu-wrapper {
                 right: 24px;
                 bottom: 28px;
             }
-            .floating-main-btn {
+            .floating-tuner {
                 width: 56px;
                 height: 56px;
             }
-            .floating-main-btn svg {
+            .floating-tuner svg {
                 width: 30px;
                 height: 30px;
             }
@@ -140,12 +137,12 @@
         ></iframe>
     </main>
 
-    <!-- Floating Guitar Tuner Button Wrapper (with auto-fade) -->
+    <!-- Independent Floating Tuner Button Wrapper -->
     <div id="floatingMusicMenu" class="floating-menu-wrapper">
         <a
             id="openTuner"
             href="guitar-tuner.html"
-            class="floating-main-btn"
+            class="floating-tuner"
             aria-label="Apri accordatore"
             title="Accordatore"
         >
@@ -176,23 +173,101 @@
     <script src="js/app.js"></script>
     <script src="js/pdf-songbook-viewer.js"></script>
     <script>
-        // Auto-fade inactivity timer for the floating button
-        const menuWrapper = document.getElementById("floatingMusicMenu");
-        let fadeTimeout;
-
-        function resetFadeTimer() {
+        document.addEventListener("DOMContentLoaded", function () {
+            const menuWrapper = document.getElementById("floatingMusicMenu");
+            const tunerLink = document.getElementById("openTuner");
             if (!menuWrapper) return;
-            clearTimeout(fadeTimeout);
-            menuWrapper.classList.remove("is-faded");
-            fadeTimeout = setTimeout(() => {
-                menuWrapper.classList.add("is-faded");
-            }, 4000);
-        }
 
-        window.addEventListener("mousemove", resetFadeTimer);
-        window.addEventListener("touchstart", resetFadeTimer, { passive: true });
-        window.addEventListener("scroll", resetFadeTimer, { passive: true });
-        resetFadeTimer();
+            let isDragging = false;
+            let startX = 0, startY = 0;
+            let initialLeft = 0, initialTop = 0;
+            let hasMoved = false;
+
+            // Auto-fade inactivity timer
+            let fadeTimeout;
+            function resetFadeTimer() {
+                clearTimeout(fadeTimeout);
+                menuWrapper.classList.remove("is-faded");
+                fadeTimeout = setTimeout(() => {
+                    menuWrapper.classList.add("is-faded");
+                }, 4000);
+            }
+
+            window.addEventListener("mousemove", resetFadeTimer);
+            window.addEventListener("touchstart", resetFadeTimer, { passive: true });
+            window.addEventListener("scroll", resetFadeTimer, { passive: true });
+            resetFadeTimer();
+
+            // Modern Pointer Events with Pointer Capture (solves iframe blocking completely)
+            menuWrapper.addEventListener("pointerdown", function (e) {
+                resetFadeTimer();
+                const rect = menuWrapper.getBoundingClientRect();
+
+                if (!menuWrapper.style.top) {
+                    menuWrapper.style.top = rect.top + "px";
+                    menuWrapper.style.left = rect.left + "px";
+                    menuWrapper.style.bottom = "auto";
+                    menuWrapper.style.right = "auto";
+                }
+
+                startX = e.clientX;
+                startY = e.clientY;
+                initialLeft = parseFloat(menuWrapper.style.left) || rect.left;
+                initialTop = parseFloat(menuWrapper.style.top) || rect.top;
+                isDragging = true;
+                hasMoved = false;
+
+                // Capture pointer so movement is tracked even over the iframe
+                menuWrapper.setPointerCapture(e.pointerId);
+            });
+
+            menuWrapper.addEventListener("pointermove", function (e) {
+                if (!isDragging) return;
+
+                const deltaX = e.clientX - startX;
+                const deltaY = e.clientY - startY;
+
+                if (Math.abs(deltaX) > 4 || Math.abs(deltaY) > 4) {
+                    hasMoved = true;
+                }
+
+                if (!hasMoved) return;
+
+                const rect = menuWrapper.getBoundingClientRect();
+                let newLeft = initialLeft + deltaX;
+                let newTop = initialTop + deltaY;
+
+                const maxLeft = window.innerWidth - rect.width;
+                const maxTop = window.innerHeight - rect.height;
+
+                newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+                newTop = Math.max(0, Math.min(newTop, maxTop));
+
+                menuWrapper.style.left = newLeft + "px";
+                menuWrapper.style.top = newTop + "px";
+            });
+
+            function stopDragging(e) {
+                if (!isDragging) return;
+                isDragging = false;
+                try {
+                    menuWrapper.releasePointerCapture(e.pointerId);
+                } catch (err) {}
+            }
+
+            menuWrapper.addEventListener("pointerup", stopDragging);
+            menuWrapper.addEventListener("pointercancel", stopDragging);
+
+            // Prevent link click if the user was dragging the button
+            if (tunerLink) {
+                tunerLink.addEventListener("click", function (e) {
+                    if (hasMoved) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                });
+            }
+        });
     </script>
 
 </body>
