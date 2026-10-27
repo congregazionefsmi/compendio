@@ -148,39 +148,56 @@
 
         // Check if running inside the Cordova Android APK with fileOpener2 available
         if (window.cordova && window.plugins && window.plugins.fileOpener2) {
-            const cleanPath = pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath;
-            const assetPath = cordova.file.applicationDirectory + "www/" + cleanPath;
+            const fileName = pdfPath.split('/').pop();
 
-            // Resolve asset, copy to app's data cache directory so external PDF readers can access it
-            window.resolveLocalFileSystemURL(assetPath, function(fileEntry) {
-                fileEntry.file(function(file) {
+            // Fetch the PDF using the local WebView server
+            fetch(pdfPath)
+                .then(response => {
+                    if (!response.ok) throw new Error("Failed to fetch local PDF");
+                    return response.blob();
+                })
+                .then(blob => {
                     window.resolveLocalFileSystemURL(cordova.file.dataDirectory, function(dirEntry) {
-                        fileEntry.copyTo(dirEntry, file.name, function(newFileEntry) {
-                            const filePath = newFileEntry.nativeURL.replace("file://", "");
-
-                            cordova.plugins.fileOpener2.open(
-                                filePath,
-                                "application/pdf",
-                                {
-                                    error: function(e) {
-                                        console.error("Error opening file with system viewer: ", JSON.stringify(e));
-                                        window.location.href = getPdfViewerUrl(pdfPath);
-                                    },
-                                    success: function() {
-                                        console.log("PDF opened successfully via system app");
-                                    }
-                                }
-                            );
-                        }, function(err) { 
-                            console.error("Cache copy failed", JSON.stringify(err));
+                        dirEntry.getFile(fileName, { create: true, exclusive: false }, function(fileEntry) {
+                            fileEntry.createWriter(function(fileWriter) {
+                                fileWriter.onwriteend = function() {
+                                    const filePath = fileEntry.nativeURL.replace("file://", "");
+                                    cordova.plugins.fileOpener2.open(
+                                        filePath,
+                                        "application/pdf",
+                                        {
+                                            error: function(e) {
+                                                console.error("FileOpener2 error:", JSON.stringify(e));
+                                                window.location.href = getPdfViewerUrl(pdfPath);
+                                            },
+                                            success: function() {
+                                                console.log("PDF opened successfully via system app");
+                                            }
+                                        }
+                                    );
+                                };
+                                fileWriter.onerror = function(e) {
+                                    console.error("Writer error:", JSON.stringify(e));
+                                    window.location.href = getPdfViewerUrl(pdfPath);
+                                };
+                                fileWriter.write(blob);
+                            }, function(err) {
+                                console.error("CreateWriter error:", JSON.stringify(err));
+                                window.location.href = getPdfViewerUrl(pdfPath);
+                            });
+                        }, function(err) {
+                            console.error("GetFile error:", JSON.stringify(err));
                             window.location.href = getPdfViewerUrl(pdfPath);
                         });
+                    }, function(err) {
+                        console.error("ResolveDataDir error:", JSON.stringify(err));
+                        window.location.href = getPdfViewerUrl(pdfPath);
                     });
+                })
+                .catch(err => {
+                    console.error("Fetch PDF error:", err);
+                    window.location.href = getPdfViewerUrl(pdfPath);
                 });
-            }, function(err) {
-                console.error("Asset resolve failed for path: " + assetPath, JSON.stringify(err));
-                window.location.href = getPdfViewerUrl(pdfPath);
-            });
         } else {
             // Standard Web Browser / PWA behavior
             const isIOSStandalone = 
