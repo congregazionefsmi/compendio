@@ -147,39 +147,13 @@
         event.preventDefault();
 
         // Check if running inside the Cordova Android APK
-        if (window.cordova && window.plugins && window.plugins.fileOpener2) {
-            const cleanPath = pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath;
-            const assetPath = cordova.file.applicationDirectory + "www/" + cleanPath;
-
-            window.resolveLocalFileSystemURL(assetPath, function(fileEntry) {
-                fileEntry.file(function(file) {
-                    window.resolveLocalFileSystemURL(cordova.file.dataDirectory, function(dirEntry) {
-                        fileEntry.copyTo(dirEntry, file.name, function(newFileEntry) {
-                            const filePath = newFileEntry.nativeURL.replace("file://", "");
-
-                            cordova.plugins.fileOpener2.open(
-                                filePath,
-                                "application/pdf",
-                                {
-                                    error: function(e) {
-                                        console.error("Error opening file with system viewer: ", JSON.stringify(e));
-                                        window.location.href = getPdfViewerUrl(pdfPath);
-                                    },
-                                    success: function() {
-                                        console.log("PDF opened successfully via system app");
-                                    }
-                                }
-                            );
-                        }, function(err) { 
-                            console.error("Cache copy failed", JSON.stringify(err));
-                            window.location.href = getPdfViewerUrl(pdfPath);
-                        });
-                    });
-                });
-            }, function(err) {
-                console.error("Asset resolve failed for path: " + assetPath, JSON.stringify(err));
+        if (window.cordova) {
+            // '_system' tells Cordova's InAppBrowser to hand the PDF URL to Android's app picker
+            if (window.open) {
+                window.open(pdfPath, '_system');
+            } else {
                 window.location.href = getPdfViewerUrl(pdfPath);
-            });
+            }
         } else {
             // Standard Web Browser / PWA behavior
             const isIOSStandalone = 
