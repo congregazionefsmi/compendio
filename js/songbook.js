@@ -140,13 +140,15 @@
     }
 
     /* ==================================================
-       HELPER: HANDLE EXTERNAL PDF OPENING (APK vs Web)
+       HELPER: HANDLE EXTERNAL PDF OPENING (DIAGNOSTIC)
     ================================================== */
 
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        // Check if running inside the Cordova Android APK with fileOpener2 available
+        // 🚨 Diagnostic alert pops up the second you tap the icon
+        alert("TAP REGISTERED!\nCordova: " + !!window.cordova + "\nPlugins: " + !!window.plugins + "\nOpener2: " + !!(window.plugins && window.plugins.fileOpener2));
+
         if (window.cordova && window.plugins && window.plugins.fileOpener2) {
             const fileName = pdfPath.split('/').pop();
             const absoluteUrl = window.location.origin + "/" + (pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath);
@@ -193,16 +195,7 @@
                     alert("Fetch Catch Error: " + err.message);
                 });
         } else {
-            // Standard Web Browser / PWA behavior
-            const isIOSStandalone = 
-                window.navigator.standalone === true || 
-                window.matchMedia('(display-mode: standalone)').matches;
-
-            if (!isIOSStandalone) {
-                window.open(pdfPath, "_blank");
-            } else {
-                window.location.href = pdfPath;
-            }
+            alert("Fallback mode triggered (Plugin missing or running in browser)");
         }
     }
 
