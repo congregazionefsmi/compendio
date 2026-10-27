@@ -3,8 +3,8 @@
   "short_name": "Compendio",
   "description": "Compendio di Preghiere Quotidiana dei Figli di Santa Maria Immacolata",
 
-  "start_url": "/porto/index.html",
-  "scope": "/porto/",
+  "start_url": "./index.html",
+  "scope": "./",
 
   "display": "standalone",
   "orientation": "portrait",
@@ -14,16 +14,16 @@
 
   "icons": [
     {
-      "src": "/porto/icons/app-icon-192.png",
+      "src": "./icons/app-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "/porto/icons/app-icon-512.png",
+      "src": "./icons/app-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

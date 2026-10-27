@@ -3,7 +3,7 @@
    SERVICE WORKER
 ========================================== */
 
-const CACHE_NAME = "compendio-v9.0.17";
+const CACHE_NAME = "compendio-v9.0.18";
 const UPDATE_CACHE_NAME = CACHE_NAME + "-update";
 
 /* ==========================================
