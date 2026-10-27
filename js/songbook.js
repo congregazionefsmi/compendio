@@ -122,13 +122,16 @@ function initSongbook() {
     }
 
     /* ==================================================
-       HELPER: HANDLE EXTERNAL PDF OPENING (WITH ERROR ALERTS)
+       HELPER: HANDLE EXTERNAL PDF OPENING (cordova.plugins.fileOpener2)
     ================================================== */
 
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        if (window.cordova && window.plugins && window.plugins.fileOpener2) {
+        // Check for cordova.plugins.fileOpener2 correctly
+        const opener = window.cordova && window.cordova.plugins && window.cordova.plugins.fileOpener2;
+
+        if (opener) {
             const fileName = pdfPath.split('/').pop();
             const absoluteUrl = window.location.origin + "/" + (pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath);
 
@@ -143,7 +146,7 @@ function initSongbook() {
                             fileEntry.createWriter(function(fileWriter) {
                                 fileWriter.onwriteend = function() {
                                     const filePath = fileEntry.nativeURL.replace("file://", "");
-                                    cordova.plugins.fileOpener2.open(
+                                    opener.open(
                                         filePath,
                                         "application/pdf",
                                         {
@@ -174,7 +177,16 @@ function initSongbook() {
                     alert("Fetch Error: " + err.message);
                 });
         } else {
-            alert("Error: fileOpener2 plugin or Cordova not detected!");
+            // Standard Web Browser / PWA fallback
+            const isIOSStandalone = 
+                window.navigator.standalone === true || 
+                window.matchMedia('(display-mode: standalone)').matches;
+
+            if (!isIOSStandalone) {
+                window.open(pdfPath, "_blank");
+            } else {
+                window.location.href = pdfPath;
+            }
         }
     }
 
