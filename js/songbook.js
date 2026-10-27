@@ -2,7 +2,19 @@
    CANTI — CATALOGUE SCRIPT
 ================================================== */
 
-(() => {
+document.addEventListener("deviceready", () => {
+    console.log("Cordova device ready fired!");
+    initSongbook();
+}, false);
+
+// Fallback for standard web browser testing outside APK
+if (!window.cordova) {
+    document.addEventListener("DOMContentLoaded", () => {
+        initSongbook();
+    });
+}
+
+function initSongbook() {
     "use strict";
 
     const searchInput = document.getElementById("searchSong");
@@ -140,13 +152,13 @@
     }
 
     /* ==================================================
-       HELPER: HANDLE EXTERNAL PDF OPENING (DIAGNOSTIC)
+       HELPER: HANDLE EXTERNAL PDF OPENING
     ================================================== */
 
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        // 🚨 Diagnostic alert pops up the second you tap the icon
+        // Diagnostic alert to verify plugin detection after deviceready
         alert("TAP REGISTERED!\nCordova: " + !!window.cordova + "\nPlugins: " + !!window.plugins + "\nOpener2: " + !!(window.plugins && window.plugins.fileOpener2));
 
         if (window.cordova && window.plugins && window.plugins.fileOpener2) {
@@ -195,7 +207,16 @@
                     alert("Fetch Catch Error: " + err.message);
                 });
         } else {
-            alert("Fallback mode triggered (Plugin missing or running in browser)");
+            // Standard Web Browser / PWA behavior
+            const isIOSStandalone = 
+                window.navigator.standalone === true || 
+                window.matchMedia('(display-mode: standalone)').matches;
+
+            if (!isIOSStandalone) {
+                window.open(pdfPath, "_blank");
+            } else {
+                window.location.href = pdfPath;
+            }
         }
     }
 
@@ -482,4 +503,4 @@
             }
         }, 50);
     }
-})();
+}
