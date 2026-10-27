@@ -140,6 +140,56 @@
     }
 
     /* ==================================================
+       HELPER: HANDLE EXTERNAL PDF OPENING (APK vs Web)
+    ================================================== */
+
+    function handleExternalPdfClick(event, pdfPath) {
+        event.preventDefault();
+
+        // Check if running inside the Cordova Android APK with fileOpener2 available
+        if (window.cordova && window.plugins && window.plugins.fileOpener2) {
+            const assetPath = cordova.file.applicationDirectory + "www/" + pdfPath;
+
+            // Copy file from assets to cache directory so external Android apps can read it
+            window.resolveLocalFileSystemURL(assetPath, function(fileEntry) {
+                fileEntry.file(function(file) {
+                    window.resolveLocalFileSystemURL(cordova.file.cacheDirectory, function(dirEntry) {
+                        fileEntry.copyTo(dirEntry, file.name, function(newFileEntry) {
+                            cordova.plugins.fileOpener2.open(
+                                newFileEntry.nativeURL,
+                                "application/pdf",
+                                {
+                                    error: function(e) {
+                                        console.error("Error opening file with system viewer: ", e);
+                                        window.location.href = getPdfViewerUrl(pdfPath);
+                                    },
+                                    success: function() {
+                                        console.log("PDF opened successfully via system app");
+                                    }
+                                }
+                            );
+                        }, function(err) { console.error("Cache copy failed", err); });
+                    });
+                });
+            }, function(err) {
+                console.error("Asset resolve failed", err);
+                window.location.href = getPdfViewerUrl(pdfPath);
+            });
+        } else {
+            // Standard Web Browser / PWA behavior
+            const isIOSStandalone = 
+                window.navigator.standalone === true || 
+                window.matchMedia('(display-mode: standalone)').matches;
+
+            if (!isIOSStandalone) {
+                window.open(pdfPath, "_blank");
+            } else {
+                window.location.href = pdfPath;
+            }
+        }
+    }
+
+    /* ==================================================
        CREATE SONG LINK
     ================================================== */
 
@@ -154,7 +204,7 @@
             link.href = getPdfViewerUrl(song.file);
             item.appendChild(link);
 
-            // External link opens raw PDF (Desktop/Android forces out, iOS falls back gracefully)
+            // External link icon
             const extLink = createElement("a", "song-external-link");
             extLink.href = song.file;
             extLink.target = "_blank";
@@ -170,17 +220,7 @@
                 </svg>
             `;
 
-            extLink.addEventListener("click", (event) => {
-                const isIOSStandalone = 
-                    window.navigator.standalone === true || 
-                    window.matchMedia('(display-mode: standalone)').matches;
-
-                // Force window.open on Desktop & Android; let iOS handle native fallback safely
-                if (!isIOSStandalone) {
-                    event.preventDefault();
-                    window.open(song.file, "_blank");
-                }
-            });
+            extLink.addEventListener("click", (event) => handleExternalPdfClick(event, song.file));
 
             item.appendChild(extLink);
         } else {
@@ -246,16 +286,7 @@
                 </svg>
             `;
 
-            extLink.addEventListener("click", (event) => {
-                const isIOSStandalone = 
-                    window.navigator.standalone === true || 
-                    window.matchMedia('(display-mode: standalone)').matches;
-
-                if (!isIOSStandalone) {
-                    event.preventDefault();
-                    window.open(pdfPath, "_blank");
-                }
-            });
+            extLink.addEventListener("click", (event) => handleExternalPdfClick(event, pdfPath));
 
             item.appendChild(extLink);
         }
@@ -367,7 +398,6 @@
                     ? null
                     : categoryId;
 
-            // Save state to sessionStorage so it persists when returning from a song view
             if (expandedCategory) {
                 sessionStorage.setItem("songbookExpandedCategory", expandedCategory);
             } else {
@@ -431,7 +461,6 @@
 
     render();
 
-    // If a category was expanded, scroll it nicely into view after render
     if (expandedCategory && !searchInput.value) {
         setTimeout(() => {
             const activeSection = Array.from(categoriesContainer.children).find(sec => {
