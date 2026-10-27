@@ -122,13 +122,20 @@ function initSongbook() {
     }
 
     /* ==================================================
-       HELPER: HANDLE EXTERNAL PDF OPENING (Clean & Robust)
+       HELPER: HANDLE EXTERNAL PDF OPENING (Web vs App)
     ================================================== */
 
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        const opener = window.cordova && window.cordova.plugins && window.cordova.plugins.fileOpener2;
+        // 1. Web Version / Browser: Simply open in a new tab
+        if (!window.cordova) {
+            window.open(pdfPath, "_blank");
+            return;
+        }
+
+        // 2. Cordova App Version: Use fileOpener2 plugin
+        const opener = window.cordova.plugins && window.cordova.plugins.fileOpener2;
 
         if (opener) {
             const fileName = pdfPath.split('/').pop();
@@ -176,16 +183,7 @@ function initSongbook() {
                     alert("Fetch Error: " + err.message);
                 });
         } else {
-            // Standard Web Browser / PWA fallback
-            const isIOSStandalone = 
-                window.navigator.standalone === true || 
-                window.matchMedia('(display-mode: standalone)').matches;
-
-            if (!isIOSStandalone) {
-                window.open(pdfPath, "_blank");
-            } else {
-                window.location.href = pdfPath;
-            }
+            window.open(pdfPath, "_blank");
         }
     }
 
