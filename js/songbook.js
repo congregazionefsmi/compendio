@@ -146,12 +146,18 @@
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        // Check if running inside the Cordova Android APK
-        if (window.cordova) {
-            // '_system' tells Cordova's InAppBrowser to hand the PDF URL to Android's app picker
-            if (window.open) {
+        // Check if running inside the Cordova Android APK with InAppBrowser plugin
+        if (window.cordova && window.cordova.InAppBrowser) {
+            try {
+                window.cordova.InAppBrowser.open(pdfPath, '_system', 'location=yes');
+            } catch (err) {
+                console.error("InAppBrowser open failed:", err);
+                window.location.href = getPdfViewerUrl(pdfPath);
+            }
+        } else if (window.open) {
+            try {
                 window.open(pdfPath, '_system');
-            } else {
+            } catch (e) {
                 window.location.href = getPdfViewerUrl(pdfPath);
             }
         } else {
