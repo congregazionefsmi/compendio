@@ -154,7 +154,7 @@
             link.href = getPdfViewerUrl(song.file);
             item.appendChild(link);
 
-            // External link opens raw PDF (triggers Android app picker / new tab)
+            // External link opens raw PDF (Desktop/Android forces out, iOS falls back gracefully)
             const extLink = createElement("a", "song-external-link");
             extLink.href = song.file;
             extLink.target = "_blank";
@@ -169,6 +169,18 @@
                     <line x1="10" y1="14" x2="21" y2="3"></line>
                 </svg>
             `;
+
+            extLink.addEventListener("click", (event) => {
+                const isIOSStandalone = 
+                    window.navigator.standalone === true || 
+                    window.matchMedia('(display-mode: standalone)').matches;
+
+                // Force window.open on Desktop & Android; let iOS handle native fallback safely
+                if (!isIOSStandalone) {
+                    event.preventDefault();
+                    window.open(song.file, "_blank");
+                }
+            });
 
             item.appendChild(extLink);
         } else {
@@ -233,6 +245,17 @@
                     <line x1="10" y1="14" x2="21" y2="3"></line>
                 </svg>
             `;
+
+            extLink.addEventListener("click", (event) => {
+                const isIOSStandalone = 
+                    window.navigator.standalone === true || 
+                    window.matchMedia('(display-mode: standalone)').matches;
+
+                if (!isIOSStandalone) {
+                    event.preventDefault();
+                    window.open(pdfPath, "_blank");
+                }
+            });
 
             item.appendChild(extLink);
         }
