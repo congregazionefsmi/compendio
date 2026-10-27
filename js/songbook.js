@@ -122,13 +122,12 @@ function initSongbook() {
     }
 
     /* ==================================================
-       HELPER: HANDLE EXTERNAL PDF OPENING (file-opener2)
+       HELPER: HANDLE EXTERNAL PDF OPENING (WITH ERROR ALERTS)
     ================================================== */
 
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        // Check if running inside the Cordova Android APK with fileOpener2 available
         if (window.cordova && window.plugins && window.plugins.fileOpener2) {
             const fileName = pdfPath.split('/').pop();
             const absoluteUrl = window.location.origin + "/" + (pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath);
@@ -149,42 +148,33 @@ function initSongbook() {
                                         "application/pdf",
                                         {
                                             error: function(e) {
-                                                console.error("FileOpener2 error:", JSON.stringify(e));
+                                                alert("FileOpener2 Error: " + JSON.stringify(e));
                                             },
                                             success: function() {
-                                                console.log("PDF opened successfully via system app");
+                                                console.log("PDF opened successfully");
                                             }
                                         }
                                     );
                                 };
                                 fileWriter.onerror = function(e) {
-                                    console.error("Writer error:", JSON.stringify(e));
+                                    alert("Writer Error: " + JSON.stringify(e));
                                 };
                                 fileWriter.write(blob);
                             }, function(err) {
-                                console.error("CreateWriter error:", JSON.stringify(err));
+                                alert("CreateWriter Error: " + JSON.stringify(err));
                             });
                         }, function(err) {
-                            console.error("GetFile error:", JSON.stringify(err));
+                            alert("GetFile Error: " + JSON.stringify(err));
                         });
                     }, function(err) {
-                        console.error("ResolveDataDir error:", JSON.stringify(err));
+                        alert("ResolveDataDir Error: " + JSON.stringify(err));
                     });
                 })
                 .catch(err => {
-                    console.error("Fetch PDF error:", err);
+                    alert("Fetch Error: " + err.message);
                 });
         } else {
-            // Standard Web Browser / PWA fallback
-            const isIOSStandalone = 
-                window.navigator.standalone === true || 
-                window.matchMedia('(display-mode: standalone)').matches;
-
-            if (!isIOSStandalone) {
-                window.open(pdfPath, "_blank");
-            } else {
-                window.location.href = pdfPath;
-            }
+            alert("Error: fileOpener2 plugin or Cordova not detected!");
         }
     }
 
