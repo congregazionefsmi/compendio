@@ -149,10 +149,11 @@
         // Check if running inside the Cordova Android APK with fileOpener2 available
         if (window.cordova && window.plugins && window.plugins.fileOpener2) {
             const fileName = pdfPath.split('/').pop();
+            const absoluteUrl = window.location.origin + "/" + (pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath);
 
-            fetch(pdfPath)
+            fetch(absoluteUrl)
                 .then(response => {
-                    if (!response.ok) throw new Error("Failed to fetch local PDF");
+                    if (!response.ok) throw new Error("HTTP error " + response.status + " fetching " + absoluteUrl);
                     return response.blob();
                 })
                 .then(blob => {
@@ -166,8 +167,7 @@
                                         "application/pdf",
                                         {
                                             error: function(e) {
-                                                console.error("FileOpener2 error:", JSON.stringify(e));
-                                                window.location.href = getPdfViewerUrl(pdfPath);
+                                                alert("FileOpener2 Error: " + JSON.stringify(e));
                                             },
                                             success: function() {
                                                 console.log("PDF opened successfully via system app");
@@ -176,26 +176,21 @@
                                     );
                                 };
                                 fileWriter.onerror = function(e) {
-                                    console.error("Writer error:", JSON.stringify(e));
-                                    window.location.href = getPdfViewerUrl(pdfPath);
+                                    alert("Writer Error: " + JSON.stringify(e));
                                 };
                                 fileWriter.write(blob);
                             }, function(err) {
-                                console.error("CreateWriter error:", JSON.stringify(err));
-                                window.location.href = getPdfViewerUrl(pdfPath);
+                                alert("CreateWriter Error: " + JSON.stringify(err));
                             });
                         }, function(err) {
-                            console.error("GetFile error:", JSON.stringify(err));
-                            window.location.href = getPdfViewerUrl(pdfPath);
+                            alert("GetFile Error: " + JSON.stringify(err));
                         });
                     }, function(err) {
-                        console.error("ResolveDataDir error:", JSON.stringify(err));
-                        window.location.href = getPdfViewerUrl(pdfPath);
+                        alert("ResolveDataDir Error: " + JSON.stringify(err));
                     });
                 })
                 .catch(err => {
-                    console.error("Fetch PDF error:", err);
-                    window.location.href = getPdfViewerUrl(pdfPath);
+                    alert("Fetch Catch Error: " + err.message);
                 });
         } else {
             // Standard Web Browser / PWA behavior
