@@ -3,7 +3,7 @@
    SERVICE WORKER
 ========================================== */
 
-const CACHE_NAME = "compendio-v9.0.16";
+const CACHE_NAME = "compendio-v9.0.17";
 const UPDATE_CACHE_NAME = CACHE_NAME + "-update";
 
 /* ==========================================
@@ -17,6 +17,7 @@ const APP_FILES = [
     "app-config.json",
     "assets/icon.png",
     "basic-prayers.html",
+    "COLAB GOOGLE 2026.txt",
     "costituzioni.html",
     "css/guitar-tuner.css",
     "css/overlay.css",
@@ -40,14 +41,9 @@ const APP_FILES = [
     "favicon.ico",
     "guitar-tuner.html",
     "icons/app-icon.png",
+    "icons/app-icon-192.png",
+    "icons/app-icon-512.png",
     "icons/app-icon-org.png",
-    "icons/icon-128.webp",
-    "icons/icon-192.webp",
-    "icons/icon-256.webp",
-    "icons/icon-48.webp",
-    "icons/icon-512.webp",
-    "icons/icon-72.webp",
-    "icons/icon-96.webp",
     "icons/logo.png",
     "icons/splash.png",
     "images/logo.png",
@@ -55,6 +51,7 @@ const APP_FILES = [
     "js/aggiornamenti.js",
     "js/app.js",
     "js/constitution.js",
+    "js/guitar-tuner working detection.js",
     "js/guitar-tuner.js",
     "js/mass-songbook.js",
     "js/overlay.js",
