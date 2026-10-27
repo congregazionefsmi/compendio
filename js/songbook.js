@@ -46,18 +46,12 @@ function initSongbook() {
         return;
     }
 
-    // Restore previously expanded category from session storage if returning from a song
     let expandedCategory = sessionStorage.getItem("songbookExpandedCategory") || null;
 
-    // Existing manually configured PDF songbooks.
     const PDF_SONGBOOKS = {
         "Bayan Umawit Songbook": "pdf/bayanumawit.pdf",
         "Italian Music Sheets": "pdf/musichub2026.pdf"
     };
-
-    /* ==================================================
-       CREATE ELEMENT
-    ================================================== */
 
     function createElement(tag, className, text) {
         const element = document.createElement(tag);
@@ -73,10 +67,6 @@ function initSongbook() {
         return element;
     }
 
-    /* ==================================================
-       NORMALIZE SEARCH TEXT
-    ================================================== */
-
     function normalize(value) {
         return String(value ?? "")
             .normalize("NFD")
@@ -84,10 +74,6 @@ function initSongbook() {
             .toLocaleLowerCase("it")
             .trim();
     }
-
-    /* ==================================================
-       CATEGORY DATA
-    ================================================== */
 
     function getSongs(category) {
         return Array.isArray(category.songs)
@@ -101,10 +87,6 @@ function initSongbook() {
             : [];
     }
 
-    /* ==================================================
-       SONG NUMBER
-    ================================================== */
-
     function getSongNumber(title) {
         const match = String(title ?? "").match(
             /^\s*([IVXLCDM]+|\d+)\s*[.)-]?/i
@@ -112,10 +94,6 @@ function initSongbook() {
 
         return match ? match[1] : "";
     }
-
-    /* ==================================================
-       DETECT PDF FILES
-    ================================================== */
 
     function isPdf(song) {
         if (String(song.type ?? "").toLowerCase() === "pdf") {
@@ -125,20 +103,12 @@ function initSongbook() {
         return /\.pdf$/i.test(String(song.file ?? ""));
     }
 
-    /* ==================================================
-       BUILD PDF VIEWER LINK
-    ================================================== */
-
     function getPdfViewerUrl(pdfPath) {
         return (
             "pdf-songbook-viewer.html?file=" +
             encodeURIComponent(pdfPath)
         );
     }
-
-    /* ==================================================
-       SEARCH SONGS
-    ================================================== */
 
     function matchesSong(song, query) {
         if (!query) {
@@ -152,62 +122,22 @@ function initSongbook() {
     }
 
     /* ==================================================
-       HELPER: HANDLE EXTERNAL PDF OPENING
+       HELPER: HANDLE EXTERNAL PDF OPENING (InAppBrowser _system)
     ================================================== */
 
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        // Diagnostic alert to verify plugin detection after deviceready
-        alert("TAP REGISTERED!\nCordova: " + !!window.cordova + "\nPlugins: " + !!window.plugins + "\nOpener2: " + !!(window.plugins && window.plugins.fileOpener2));
+        // Build absolute localhost URL served by Cordova's internal webserver
+        let targetUrl = pdfPath;
+        if (!pdfPath.startsWith('http://') && !pdfPath.startsWith('https://')) {
+            targetUrl = window.location.origin + "/" + (pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath);
+        }
 
-        if (window.cordova && window.plugins && window.plugins.fileOpener2) {
-            const fileName = pdfPath.split('/').pop();
-            const absoluteUrl = window.location.origin + "/" + (pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath);
-
-            fetch(absoluteUrl)
-                .then(response => {
-                    if (!response.ok) throw new Error("HTTP error " + response.status + " fetching " + absoluteUrl);
-                    return response.blob();
-                })
-                .then(blob => {
-                    window.resolveLocalFileSystemURL(cordova.file.dataDirectory, function(dirEntry) {
-                        dirEntry.getFile(fileName, { create: true, exclusive: false }, function(fileEntry) {
-                            fileEntry.createWriter(function(fileWriter) {
-                                fileWriter.onwriteend = function() {
-                                    const filePath = fileEntry.nativeURL.replace("file://", "");
-                                    cordova.plugins.fileOpener2.open(
-                                        filePath,
-                                        "application/pdf",
-                                        {
-                                            error: function(e) {
-                                                alert("FileOpener2 Error: " + JSON.stringify(e));
-                                            },
-                                            success: function() {
-                                                console.log("PDF opened successfully via system app");
-                                            }
-                                        }
-                                    );
-                                };
-                                fileWriter.onerror = function(e) {
-                                    alert("Writer Error: " + JSON.stringify(e));
-                                };
-                                fileWriter.write(blob);
-                            }, function(err) {
-                                alert("CreateWriter Error: " + JSON.stringify(err));
-                            });
-                        }, function(err) {
-                            alert("GetFile Error: " + JSON.stringify(err));
-                        });
-                    }, function(err) {
-                        alert("ResolveDataDir Error: " + JSON.stringify(err));
-                    });
-                })
-                .catch(err => {
-                    alert("Fetch Catch Error: " + err.message);
-                });
+        // Use InAppBrowser with '_system' to hand off directly to native system PDF viewer
+        if (window.cordova && window.open) {
+            window.open(targetUrl, '_system');
         } else {
-            // Standard Web Browser / PWA behavior
             const isIOSStandalone = 
                 window.navigator.standalone === true || 
                 window.matchMedia('(display-mode: standalone)').matches;
@@ -220,22 +150,16 @@ function initSongbook() {
         }
     }
 
-    /* ==================================================
-       CREATE SONG LINK
-    ================================================== */
-
     function createSongLink(song) {
         const item = createElement("li", "song-item");
 
         if (isPdf(song)) {
             item.classList.add("has-external-action");
 
-            // Main link opens internal viewer
             const link = createElement("a", "song-link", song.title);
             link.href = getPdfViewerUrl(song.file);
             item.appendChild(link);
 
-            // External link icon
             const extLink = createElement("a", "song-external-link");
             extLink.href = song.file;
             extLink.target = "_blank";
@@ -252,10 +176,8 @@ function initSongbook() {
             `;
 
             extLink.addEventListener("click", (event) => handleExternalPdfClick(event, song.file));
-
             item.appendChild(extLink);
         } else {
-            // Standard HTML song
             const link = createElement("a", "song-link", song.title);
             link.href =
                 "songbook-viewer.html?file=" +
@@ -265,10 +187,6 @@ function initSongbook() {
 
         return item;
     }
-
-    /* ==================================================
-       CREATE MANUALLY CONFIGURED PDF SONGBOOK LINK
-    ================================================== */
 
     function createSongbookLink(songbook) {
         const item = createElement("li", "song-item has-external-action");
@@ -287,12 +205,7 @@ function initSongbook() {
             link.href = getPdfViewerUrl(pdfPath);
         } else {
             link.href = "#";
-
-            console.warn(
-                "Canti: percorso PDF non trovato per:",
-                songbook.name
-            );
-
+            console.warn("Canti: percorso PDF non trovato per:", songbook.name);
             link.addEventListener("click", event => {
                 event.preventDefault();
             });
@@ -300,7 +213,6 @@ function initSongbook() {
 
         item.appendChild(link);
 
-        // Add external action button if PDF path exists
         if (pdfPath) {
             const extLink = createElement("a", "song-external-link");
             extLink.href = pdfPath;
@@ -318,16 +230,11 @@ function initSongbook() {
             `;
 
             extLink.addEventListener("click", (event) => handleExternalPdfClick(event, pdfPath));
-
             item.appendChild(extLink);
         }
 
         return item;
     }
-
-    /* ==================================================
-       CREATE CATEGORY
-    ================================================== */
 
     function createCategory(category, query) {
         const songs = getSongs(category);
@@ -443,10 +350,6 @@ function initSongbook() {
         return section;
     }
 
-    /* ==================================================
-       RENDER CATALOGUE
-    ================================================== */
-
     function render() {
         const query = normalize(searchInput.value);
 
@@ -468,10 +371,6 @@ function initSongbook() {
         clearButton.hidden = searchInput.value.length === 0;
     }
 
-    /* ==================================================
-       SEARCH EVENTS
-    ================================================== */
-
     searchInput.addEventListener("input", () => {
         render();
     });
@@ -485,10 +384,6 @@ function initSongbook() {
 
         searchInput.focus();
     });
-
-    /* ==================================================
-       INITIALIZE & RESTORE SCROLL/FOCUS
-    ================================================== */
 
     render();
 
