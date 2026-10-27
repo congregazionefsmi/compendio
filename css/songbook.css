@@ -209,3 +209,48 @@
 .new-songbook-page #searchSong::-webkit-search-cancel-button {
     display: none !important;
 }
+
+
+
+
+
+
+
+
+/* Layout support for items with external links */
+.new-songbook-page .song-item.has-external-action {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.new-songbook-page .song-item.has-external-action .song-link,
+.new-songbook-page .song-item.has-external-action .songbook-pdf-link {
+    flex: 1;
+    min-width: 0;
+    padding-right: 8px;
+    /* give room before external icon */
+}
+
+/* External Link Button Styling */
+.new-songbook-page .song-external-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 14px;
+    color: #176a9b;
+    text-decoration: none;
+    transition: color 0.15s ease, opacity 0.15s ease;
+    flex-shrink: 0;
+}
+
+.new-songbook-page .song-external-link:hover,
+.new-songbook-page .song-external-link:focus {
+    color: #0b4366;
+    opacity: 0.8;
+}
+
+.new-songbook-page .song-external-link svg {
+    display: block;
+    pointer-events: none;
+}

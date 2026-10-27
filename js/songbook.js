@@ -145,19 +145,40 @@
 
     function createSongLink(song) {
         const item = createElement("li", "song-item");
-        const link = createElement("a", "song-link", song.title);
 
         if (isPdf(song)) {
-            // PDFs use the custom PDF viewer.
+            item.classList.add("has-external-action");
+
+            // Main link opens internal viewer
+            const link = createElement("a", "song-link", song.title);
             link.href = getPdfViewerUrl(song.file);
+            item.appendChild(link);
+
+            // External link opens raw PDF (triggers Android app picker / new tab)
+            const extLink = createElement("a", "song-external-link");
+            extLink.href = song.file;
+            extLink.target = "_blank";
+            extLink.rel = "noopener noreferrer";
+            extLink.setAttribute("aria-label", "Apri PDF esternamente");
+            extLink.setAttribute("title", "Apri esternamente");
+
+            extLink.innerHTML = `
+                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                </svg>
+            `;
+
+            item.appendChild(extLink);
         } else {
-            // HTML songs use the song viewer.
+            // Standard HTML song
+            const link = createElement("a", "song-link", song.title);
             link.href =
                 "songbook-viewer.html?file=" +
                 encodeURIComponent(song.file);
+            item.appendChild(link);
         }
-
-        item.appendChild(link);
 
         return item;
     }
@@ -167,17 +188,17 @@
     ================================================== */
 
     function createSongbookLink(songbook) {
-        const item = createElement("li", "song-item");
+        const item = createElement("li", "song-item has-external-action");
+
+        const pdfPath =
+            songbook.file ||
+            PDF_SONGBOOKS[songbook.name];
 
         const link = createElement(
             "a",
             "songbook-pdf-link",
             songbook.name
         );
-
-        const pdfPath =
-            songbook.file ||
-            PDF_SONGBOOKS[songbook.name];
 
         if (pdfPath) {
             link.href = getPdfViewerUrl(pdfPath);
@@ -195,6 +216,26 @@
         }
 
         item.appendChild(link);
+
+        // Add external action button if PDF path exists
+        if (pdfPath) {
+            const extLink = createElement("a", "song-external-link");
+            extLink.href = pdfPath;
+            extLink.target = "_blank";
+            extLink.rel = "noopener noreferrer";
+            extLink.setAttribute("aria-label", "Apri PDF esternamente");
+            extLink.setAttribute("title", "Apri esternamente");
+
+            extLink.innerHTML = `
+                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                </svg>
+            `;
+
+            item.appendChild(extLink);
+        }
 
         return item;
     }
