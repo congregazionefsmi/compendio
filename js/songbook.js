@@ -146,21 +146,23 @@
     function handleExternalPdfClick(event, pdfPath) {
         event.preventDefault();
 
-        // Check if running inside the Cordova Android APK with fileOpener2 available
+        // Check if running inside the Cordova Android APK
         if (window.cordova && window.plugins && window.plugins.fileOpener2) {
-            const assetPath = cordova.file.applicationDirectory + "www/" + pdfPath;
+            const cleanPath = pdfPath.startsWith('/') ? pdfPath.substring(1) : pdfPath;
+            const assetPath = cordova.file.applicationDirectory + "www/" + cleanPath;
 
-            // Copy file from assets to cache directory so external Android apps can read it
             window.resolveLocalFileSystemURL(assetPath, function(fileEntry) {
                 fileEntry.file(function(file) {
-                    window.resolveLocalFileSystemURL(cordova.file.cacheDirectory, function(dirEntry) {
+                    window.resolveLocalFileSystemURL(cordova.file.dataDirectory, function(dirEntry) {
                         fileEntry.copyTo(dirEntry, file.name, function(newFileEntry) {
+                            const filePath = newFileEntry.nativeURL.replace("file://", "");
+
                             cordova.plugins.fileOpener2.open(
-                                newFileEntry.nativeURL,
+                                filePath,
                                 "application/pdf",
                                 {
                                     error: function(e) {
-                                        console.error("Error opening file with system viewer: ", e);
+                                        console.error("Error opening file with system viewer: ", JSON.stringify(e));
                                         window.location.href = getPdfViewerUrl(pdfPath);
                                     },
                                     success: function() {
@@ -168,11 +170,14 @@
                                     }
                                 }
                             );
-                        }, function(err) { console.error("Cache copy failed", err); });
+                        }, function(err) { 
+                            console.error("Cache copy failed", JSON.stringify(err));
+                            window.location.href = getPdfViewerUrl(pdfPath);
+                        });
                     });
                 });
             }, function(err) {
-                console.error("Asset resolve failed", err);
+                console.error("Asset resolve failed for path: " + assetPath, JSON.stringify(err));
                 window.location.href = getPdfViewerUrl(pdfPath);
             });
         } else {
