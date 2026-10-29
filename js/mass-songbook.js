@@ -1,16 +1,12 @@
 /* ==========================================================
    MASS GUIDE → NEW SONGBOOK
    Existing overlay + generated folder-based catalogue
-
-   The Mass guide has 9 FIXED categories.
-   Each category can display songs from MULTIPLE folders.
-
-   To customize the folders, edit MASS_SONG_FOLDERS below.
 ========================================================== */
 
 
 /* ==========================================================
    EDITABLE CONFIGURATION — SONG FOLDER ASSIGNMENTS
+   (Mapped exactly to your songCategories folder names)
 ========================================================== */
 
 const MASS_SONG_FOLDERS = {
@@ -49,6 +45,50 @@ const MASS_SONG_FOLDERS = {
 
     "Finale": [
         "Finale"
+    ],
+
+    /* ======================================================
+       EXACT MATCHES FOR ADORATION & EXTRA CATEGORIES
+    ====================================================== */
+
+    "Adorazione": [
+        "Adorazione"
+    ],
+
+    "Adorazione / Meditazione": [
+        "Adorazione"
+    ],
+
+    "Spirito Santo": [
+        "Spirito Santo"
+    ],
+
+    "Mariano": [
+        "Mariano"
+    ],
+
+    "Avvento": [
+        "Avvento"
+    ],
+
+    "Natale": [
+        "Natale"
+    ],
+
+    "Quaresma": [
+        "Quaresma"
+    ],
+
+    "Quaresima": [
+        "Quaresma"
+    ],
+
+    "Pasqua": [
+        "Pasqua"
+    ],
+
+    "Altre Lingue": [
+        "Altre Lingue"
     ]
 
 };
@@ -184,43 +224,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     /* ======================================================
-       DETERMINE MASS CATEGORY
-    ====================================================== */
-
-    function getMassCategory(categoryValue, section) {
-
-        const massCategoryNames =
-            Object.keys(MASS_SONG_FOLDERS);
-
-        function findMassCategory(name) {
-            const wanted = normalize(name);
-
-            return massCategoryNames.find(massName => {
-                return normalize(massName) === wanted;
-            }) || null;
-        }
-
-        if (section) {
-            const matchedSection = findMassCategory(section);
-            if (matchedSection) return matchedSection;
-        }
-
-        const requested = String(categoryValue || "")
-            .split(",")
-            .map(value => value.trim())
-            .filter(Boolean);
-
-        for (const name of requested) {
-            const matched = findMassCategory(name);
-            if (matched) return matched;
-        }
-
-        return null;
-    }
-
-
-    /* ======================================================
-       GET ASSIGNED CATEGORIES
+       GET ASSIGNED CATEGORIES FOR A SINGLE KEY
     ====================================================== */
 
     function getAssignedCategories(massCategoryName) {
@@ -249,149 +253,166 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
 
-/* ======================================================
-   OPEN SONG PANEL
-====================================================== */
+    /* ======================================================
+       OPEN SONG PANEL (MULTIPLE CATEGORY AGGREGATION)
+    ====================================================== */
 
-function openSongPanel(categoryValue, section) {
+    function openSongPanel(categoryValue, section) {
 
-    if (massSongOpen) return;
+        if (massSongOpen) return;
 
-    const massCategoryName =
-        getMassCategory(categoryValue, section);
+        // Combine section and comma-separated category values
+        const rawInput = section ? section + "," + (categoryValue || "") : (categoryValue || "");
+        
+        const requestedItems = rawInput
+            .split(",")
+            .map(value => value.trim())
+            .filter(Boolean);
 
-    const selectedCategories = massCategoryName
-        ? getAssignedCategories(massCategoryName)
-        : [];
+        const massCategoryNames = Object.keys(MASS_SONG_FOLDERS);
+        let selectedCategories = [];
 
-    let matchingSongs = [];
+        // Loop through all requested tokens and pull matches simultaneously
+        requestedItems.forEach(req => {
+            const wantedNorm = normalize(req);
 
-    selectedCategories.forEach(category => {
-        const songs = Array.isArray(category.songs)
-            ? category.songs
-            : [];
-
-        songs.forEach(song => {
-            matchingSongs.push({
-                ...song,
-                categoryName: getCategoryName(category)
+            massCategoryNames.forEach(massName => {
+                if (normalize(massName) === wantedNorm) {
+                    const assigned = getAssignedCategories(massName);
+                    assigned.forEach(cat => {
+                        if (!selectedCategories.includes(cat)) {
+                            selectedCategories.push(cat);
+                        }
+                    });
+                }
             });
         });
-    });
+
+        let matchingSongs = [];
+
+        selectedCategories.forEach(category => {
+            const songs = Array.isArray(category.songs)
+                ? category.songs
+                : [];
+
+            songs.forEach(song => {
+                matchingSongs.push({
+                    ...song,
+                    categoryName: getCategoryName(category)
+                });
+            });
+        });
 
 
-    /* ==================================================
-       REMOVE DUPLICATE SONG FILES
-    ================================================== */
+        /* ==================================================
+           REMOVE DUPLICATE SONG FILES
+        ================================================== */
 
-    const seenFiles = new Set();
-    matchingSongs = matchingSongs.filter(song => {
-        if (!song.file) return false;
-        if (seenFiles.has(song.file)) return false;
-        seenFiles.add(song.file);
-        return true;
-    });
-
-
-    /* ==================================================
-       SET PANEL TITLE & CLEAR LIST
-    ================================================== */
-
-    title.textContent = massCategoryName
-        ? `Canti: ${massCategoryName}`
-        : "Canti";
-
-    songList.innerHTML = "";
-
-    if (!matchingSongs.length) {
-        const empty = document.createElement("p");
-        empty.className = "mass-song-empty";
-        empty.textContent = "Nessun canto trovato in questa categoria.";
-        songList.appendChild(empty);
-    }
+        const seenFiles = new Set();
+        matchingSongs = matchingSongs.filter(song => {
+            if (!song.file) return false;
+            if (seenFiles.has(song.file)) return false;
+            seenFiles.add(song.file);
+            return true;
+        });
 
 
-    /* ==================================================
-       CREATE SONG ITEMS
-    ================================================== */
+        /* ==================================================
+           SET PANEL TITLE & CLEAR LIST
+        ================================================== */
 
-    matchingSongs.forEach(song => {
+        title.textContent = "Canti";
 
-        const item = document.createElement("button");
+        songList.innerHTML = "";
 
-        item.type = "button";
-        item.className = "mass-song-item";
-
-        const name = document.createElement("span");
-        name.className = "mass-song-name";
-        name.textContent = song.title || "Canto senza titolo";
-
-        item.appendChild(name);
+        if (!matchingSongs.length) {
+            const empty = document.createElement("p");
+            empty.className = "mass-song-empty";
+            empty.textContent = "Nessun canto trovato in queste categorie.";
+            songList.appendChild(empty);
+        }
 
 
-        /* ==============================================
-            OPEN THE SELECTED SONG AS A NORMAL PAGE LINK
-        ============================================== */
+        /* ==================================================
+           CREATE SONG ITEMS
+        ================================================== */
 
-        item.addEventListener("click", () => {
+        matchingSongs.forEach(song => {
 
-            if (!song.file) return;
+            const item = document.createElement("button");
 
-            sessionStorage.setItem(
-                "massGuideScrollPosition",
-                String(window.scrollY)
-            );
+            item.type = "button";
+            item.className = "mass-song-item";
 
-            const isPDF =
-                song.type === "pdf" ||
-                /\.pdf(?:$|[?#])/i.test(song.file);
+            const name = document.createElement("span");
+            name.className = "mass-song-name";
+            name.textContent = song.title || "Canto senza titolo";
 
-            const viewer = isPDF
-                ? "pdf-songbook-viewer.html"
-                : "songbook-viewer.html";
+            item.appendChild(name);
 
-            const viewerURL =
-                viewer + "?file=" +
-                encodeURIComponent(song.file);
 
-            // Navigate the main window directly (no overlay stacking)
-            window.top.location.href = viewerURL;
+            /* ==============================================
+                OPEN THE SELECTED SONG AS A NORMAL PAGE LINK
+            ============================================== */
+
+            item.addEventListener("click", () => {
+
+                if (!song.file) return;
+
+                sessionStorage.setItem(
+                    "massGuideScrollPosition",
+                    String(window.scrollY)
+                );
+
+                const isPDF =
+                    song.type === "pdf" ||
+                    /\.pdf(?:$|[?#])/i.test(song.file);
+
+                const viewer = isPDF
+                    ? "pdf-songbook-viewer.html"
+                    : "songbook-viewer.html";
+
+                const viewerURL =
+                    viewer + "?file=" +
+                    encodeURIComponent(song.file);
+
+                window.top.location.href = viewerURL;
+
+            });
+
+            songList.appendChild(item);
 
         });
 
-        songList.appendChild(item);
 
-    });
+        /* ==================================================
+           SHOW PANEL & HIDE MAIN OVERLAY CLOSE BUTTON
+        ================================================== */
 
+        massSongOpen = true;
+        overlay.classList.add("show");
+        document.body.classList.add("mass-song-open");
 
-    /* ==================================================
-       SHOW PANEL & HIDE MAIN OVERLAY CLOSE BUTTON
-    ================================================== */
-
-    massSongOpen = true;
-    overlay.classList.add("show");
-    document.body.classList.add("mass-song-open");
-
-    if (window.parent && typeof window.parent.hideMainOverlayClose === "function") {
-        window.parent.hideMainOverlayClose();
+        if (window.parent && typeof window.parent.hideMainOverlayClose === "function") {
+            window.parent.hideMainOverlayClose();
+        }
     }
-}
 
 
-/* ======================================================
-   CLOSE PANEL
-====================================================== */
+    /* ======================================================
+       CLOSE PANEL
+    ====================================================== */
 
-function closeSongPanel() {
-    if (!massSongOpen) return;
-    overlay.classList.remove("show");
-    document.body.classList.remove("mass-song-open");
-    massSongOpen = false;
+    function closeSongPanel() {
+        if (!massSongOpen) return;
+        overlay.classList.remove("show");
+        document.body.classList.remove("mass-song-open");
+        massSongOpen = false;
 
-    if (window.parent && typeof window.parent.showMainOverlayClose === "function") {
-        window.parent.showMainOverlayClose();
+        if (window.parent && typeof window.parent.showMainOverlayClose === "function") {
+            window.parent.showMainOverlayClose();
+        }
     }
-}
 
 
     /* ======================================================
