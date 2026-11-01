@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="it">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
 
     <meta name="theme-color" content="#4AAEE8">
 
@@ -14,186 +15,214 @@
 <body>
 
     <header class="manager-header">
-        <a href="index.html" class="back-button" aria-label="Back to home">
-            &#8592;
+        <a href="index.html" class="back-link">
+            ← Indietro
         </a>
 
-        <div class="header-title">
-            <h1>Gestione Cache</h1>
-            <p>Compendio di Preghiere</p>
-        </div>
+        <h1>Gestione Cache</h1>
+        <p>Compendio di Preghiere</p>
     </header>
 
     <main class="manager-container">
 
-        <section class="intro-section">
-            <h2>Gestione dei file dell'applicazione</h2>
+        <!-- SERVICE WORKER STATUS -->
+        <section class="manager-card">
+            <h2>Stato del sistema</h2>
+
+            <div class="status-row">
+                <span>Service Worker</span>
+                <strong id="workerStatus">Verifica in corso...</strong>
+            </div>
+
+            <div class="status-row">
+                <span>Cache</span>
+                <strong id="cacheStatus">Non verificata</strong>
+            </div>
+
+            <div class="status-row">
+                <span>File previsti</span>
+                <strong id="totalFiles">—</strong>
+            </div>
+        </section>
+
+
+        <!-- PWA INSTALLATION -->
+        <section class="manager-card">
+            <h2>Installazione Web App</h2>
 
             <p>
-                Controlla i file salvati offline e assicurati che
-                l'applicazione sia completamente disponibile anche
-                senza connessione Internet.
+                Installa Compendio sul tuo dispositivo
+                per aprirlo come un'applicazione.
+            </p>
+
+            <button id="installPwaButton"
+                    class="manager-button primary"
+                    type="button">
+                Install as Web App
+            </button>
+
+            <p id="pwaMessage" class="small-message">
+                Controllo disponibilità installazione...
             </p>
         </section>
 
-        <section class="cache-summary">
 
-            <div class="summary-card">
-                <span class="summary-label">File previsti</span>
-                <strong id="totalFiles">—</strong>
-            </div>
+        <!-- OFFLINE INSTALLATION -->
+        <section class="manager-card">
+            <h2>Installazione offline</h2>
 
-            <div class="summary-card">
-                <span class="summary-label">File salvati</span>
-                <strong id="cachedFiles">—</strong>
-            </div>
+            <p>
+                Scarica tutti i file necessari per utilizzare
+                Compendio anche senza connessione Internet.
+            </p>
 
-            <div class="summary-card">
-                <span class="summary-label">File mancanti</span>
-                <strong id="missingFiles">—</strong>
-            </div>
-
+            <button id="installOfflineButton"
+                    class="manager-button primary"
+                    type="button">
+                Install Offline Files
+            </button>
         </section>
 
-        <section class="version-section">
-            <span>Versione cache:</span>
-            <strong id="cacheVersion">Non verificata</strong>
-        </section>
 
-        <section class="actions-section">
+        <!-- PROGRESS -->
+        <section class="manager-card">
 
-            <h2>Operazioni</h2>
-
-            <button
-                type="button"
-                id="verifyButton"
-                class="action-button secondary-button">
-
-                <span class="button-title">Verifica Cache</span>
-                <small>Controlla i file senza scaricarli</small>
-
-            </button>
-
-            <button
-                type="button"
-                id="missingButton"
-                class="action-button secondary-button">
-
-                <span class="button-title">Scarica File Mancanti</span>
-                <small>Scarica soltanto i file non presenti</small>
-
-            </button>
-
-            <button
-                type="button"
-                id="rebuildButton"
-                class="action-button primary-button">
-
-                <span class="button-title">Svuota e Ricrea Cache</span>
-                <small>
-                    Scarica tutti i file e aggiorna la cache
-                    solo se il download è completo
-                </small>
-
-            </button>
-
-            <button
-                type="button"
-                id="filesButton"
-                class="action-button secondary-button">
-
-                <span class="button-title">Visualizza File</span>
-                <small>Mostra lo stato di ogni singolo file</small>
-
-            </button>
-
-        </section>
-
-        <section id="progressSection" class="progress-section" hidden>
+            <h2>Progresso operazione</h2>
 
             <div class="progress-heading">
-                <strong id="progressTitle">Operazione in corso...</strong>
-                <span id="progressPercent">0%</span>
+                <strong id="progressTitle">In attesa</strong>
+                <strong id="progressPercent">0%</strong>
             </div>
 
-            <div
-                class="progress-track"
-                role="progressbar"
-                aria-label="Operation progress"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow="0"
-                id="progressBar">
-
-                <div id="progressFill" class="progress-fill"></div>
-
+            <div class="progress-track">
+                <div id="progressBar"
+                     class="progress-bar"></div>
             </div>
 
-            <p id="progressDetails">Preparazione...</p>
+            <div class="progress-details">
+                <span id="progressCount">0 / 0 file</span>
+                <span id="progressPhase">Pronto</span>
+            </div>
 
-            <p id="currentFile" class="current-file"></p>
+            <p id="currentFile" class="current-file">
+                Nessuna operazione in corso.
+            </p>
+
+            <p id="operationMessage" class="operation-message"></p>
 
         </section>
 
-        <section id="resultSection" class="result-section" hidden>
-            <h2 id="resultTitle">Risultato</h2>
-            <p id="resultMessage"></p>
-        </section>
 
-        <section id="fileSection" class="file-section" hidden>
+        <!-- CACHE OPERATIONS -->
+        <section class="manager-card">
 
-            <div class="file-heading">
-                <h2>Elenco dei file</h2>
+            <h2>Gestione della cache</h2>
 
-                <span id="fileCount">0 file</span>
-            </div>
+            <button id="verifyButton"
+                    class="manager-button secondary"
+                    type="button">
+                Verify Cache
+            </button>
 
-            <div class="file-filters">
-                <button
-                    type="button"
-                    class="filter-button active"
-                    data-filter="all">
-                    Tutti
-                </button>
+            <button id="fetchMissingButton"
+                    class="manager-button secondary"
+                    type="button">
+                Fetch Missing
+            </button>
 
-                <button
-                    type="button"
-                    class="filter-button"
-                    data-filter="cached">
-                    Salvati
-                </button>
+            <button id="viewFilesButton"
+                    class="manager-button secondary"
+                    type="button">
+                View Files
+            </button>
 
-                <button
-                    type="button"
-                    class="filter-button"
-                    data-filter="missing">
-                    Mancanti
-                </button>
-
-                <button
-                    type="button"
-                    class="filter-button"
-                    data-filter="failed">
-                    Errori
-                </button>
-            </div>
-
-            <div id="fileList" class="file-list">
-
-                <p class="empty-message">
-                    Premi "Verifica Cache" per controllare i file.
-                </p>
-
-            </div>
+            <button id="rebuildButton"
+                    class="manager-button danger"
+                    type="button">
+                Clear Cache &amp; Fetch All
+            </button>
 
         </section>
 
-        <footer class="manager-footer">
-            <p>Compendio di Preghiere</p>
-            <p>Gestione della cache offline</p>
-        </footer>
+
+        <!-- SUMMARY -->
+        <section class="manager-card">
+
+            <h2>Riepilogo file</h2>
+
+            <div class="summary-grid">
+
+                <div class="summary-item">
+                    <strong id="cachedCount">—</strong>
+                    <span>Cached</span>
+                </div>
+
+                <div class="summary-item">
+                    <strong id="missingCount">—</strong>
+                    <span>Missing</span>
+                </div>
+
+                <div class="summary-item">
+                    <strong id="failedCount">0</strong>
+                    <span>Failed</span>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- FILE LIST -->
+        <section id="fileListSection"
+                 class="manager-card"
+                 hidden>
+
+            <h2>Elenco dei file</h2>
+
+            <div class="file-list-controls">
+
+                <button id="showAllFiles"
+                        class="filter-button active"
+                        type="button">
+                    All
+                </button>
+
+                <button id="showCachedFiles"
+                        class="filter-button"
+                        type="button">
+                    Cached
+                </button>
+
+                <button id="showMissingFiles"
+                        class="filter-button"
+                        type="button">
+                    Missing
+                </button>
+
+            </div>
+
+            <div id="fileList" class="file-list"></div>
+
+        </section>
+
+
+        <!-- ERRORS -->
+        <section id="errorSection"
+                 class="manager-card error-card"
+                 hidden>
+
+            <h2>Errors</h2>
+
+            <div id="errorList"></div>
+
+        </section>
 
     </main>
+
+
+    <footer class="manager-footer">
+        Compendio di Preghiere
+    </footer>
 
     <script src="js/cache-manager.js"></script>
 

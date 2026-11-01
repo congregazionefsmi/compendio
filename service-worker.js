@@ -3,7 +3,7 @@
    SERVICE WORKER
 ========================================== */
 
-const CACHE_NAME = "compendio-v9.0.20";
+const CACHE_NAME = "compendio-v9.0.22";
 const UPDATE_CACHE_NAME = CACHE_NAME + "-update";
 
 /* ==========================================
@@ -672,136 +672,659 @@ const APP_FILES = [
 ];
 
 /* ==========================================
+   URL HELPERS
+   Works at domain root or inside a subfolder.
+========================================== */
+
+function appURL(file) {
+    return new URL(file, self.registration.scope).href;
+}
+
+function isInsideScope(url) {
+    return url.href.startsWith(self.registration.scope);
+}
+
+function sendProgress(port, data) {
+    if (!port) return;
+
+    try {
+        port.postMessage({
+            type: "PROGRESS",
+            ...data
+        });
+    } catch (error) {
+        console.error("Could not send progress:", error);
+    }
+}
+
+function sendFinal(port, data) {
+    if (!port) return;
+
+    try {
+        port.postMessage({
+            final: true,
+            ...data
+        });
+    } catch (error) {
+        console.error("Could not send final response:", error);
+    }
+}
+
+/* ==========================================
    INSTALL
+   Do not download files automatically.
+   Cache Manager controls the download.
 ========================================== */
 
 self.addEventListener("install", event => {
-    event.waitUntil(
-        caches.open(CACHE_NAME)
-        .then(async cache => {
-            for (const file of APP_FILES) {
-                try {
-                    await cache.add(file);
-                    console.log("Cached:", file);
-                } catch (error) {
-                    console.error("Cache failed:", file, error);
-                }
-            }
-        })
-    );
-    self.skipWaiting();
+    event.waitUntil(self.skipWaiting());
 });
 
 /* ==========================================
    ACTIVATE
+   Delete only old Compendio caches.
+   Never delete unrelated browser caches.
 ========================================== */
 
 self.addEventListener("activate", event => {
-    event.waitUntil(
-        caches.keys()
-        .then(keys => {
-            return Promise.all(
-                keys.map(key => {
-                    if (key !== CACHE_NAME) {
-                        return caches.delete(key);
-                    }
-                })
-            );
-        })
-        .then(() => self.clients.claim())
-    );
+    event.waitUntil((async () => {
+        const keys = await caches.keys();
+
+        const compendioCachePattern =
+            /^compendio-v\d+\.\d+\.\d+(?:-(?:update|staging|backup))?$/;
+
+        for (const key of keys) {
+            if (
+                compendioCachePattern.test(key) &&
+                key !== CACHE_NAME
+            ) {
+                await caches.delete(key);
+            }
+        }
+
+        await self.clients.claim();
+    })());
 });
 
 /* ==========================================
-   MANUAL UPDATE
+   CACHE STATUS
 ========================================== */
 
-self.addEventListener("message", event => {
-    if (!event.data || event.data.type !== "UPDATE_APP") {
-        return;
-    }
+async function getCacheStatus() {
+    const cache = await caches.open(CACHE_NAME);
 
-    event.waitUntil(
-        updateApp()
-        .then(() => {
-            if (event.ports && event.ports[0]) {
-                event.ports[0].postMessage({ success: true });
-            }
-        })
-        .catch(error => {
-            console.error("App update failed:", error);
-            if (event.ports && event.ports[0]) {
-                event.ports[0].postMessage({ success: false, error: error.message });
-            }
-        })
-    );
-});
-
-async function updateApp() {
-    await caches.delete(UPDATE_CACHE_NAME);
-    const updateCache = await caches.open(UPDATE_CACHE_NAME);
+    const files = [];
+    let cachedCount = 0;
 
     for (const file of APP_FILES) {
-        try {
-            const response = await fetch(file, { cache: "reload" });
-            if (!response.ok) {
-                throw new Error("HTTP " + response.status + " - " + file);
-            }
-            await updateCache.put(file, response.clone());
-        } catch (error) {
-            await caches.delete(UPDATE_CACHE_NAME);
-            throw new Error("Impossibile aggiornare:\n" + file + "\n\n" + error.message);
+        const url = appURL(file);
+        const response = await cache.match(url);
+
+        const isCached = !!response;
+
+        if (isCached) {
+            cachedCount++;
         }
+
+        files.push({
+            file,
+            cached: isCached
+        });
     }
 
-    const mainCache = await caches.open(CACHE_NAME);
-    const oldRequests = await mainCache.keys();
-    for (const request of oldRequests) {
-        await mainCache.delete(request);
-    }
-
-    const newRequests = await updateCache.keys();
-    for (const request of newRequests) {
-        const response = await updateCache.match(request);
-        if (response) {
-            await mainCache.put(request, response);
-        }
-    }
-
-    await caches.delete(UPDATE_CACHE_NAME);
+    return {
+        success: true,
+        total: APP_FILES.length,
+        cached: cachedCount,
+        missing: APP_FILES.length - cachedCount,
+        files
+    };
 }
 
 /* ==========================================
+   DOWNLOAD ONE FILE
+========================================== */
+
+async function downloadFile(file, cache) {
+    const url = appURL(file);
+
+    const response = await fetch(url, {
+        method: "GET",
+        cache: "no-store",
+        credentials: "same-origin"
+    });
+
+    if (!response.ok) {
+        throw new Error(
+            "HTTP " + response.status + " - " + file
+        );
+    }
+
+    if (response.type === "opaque") {
+        throw new Error("Opaque response - " + file);
+    }
+
+    await cache.put(url, response.clone());
+
+    return true;
+}
+
+/* ==========================================
+   FETCH MISSING FILES
+   Existing cached files are preserved.
+========================================== */
+
+async function fetchMissingFiles(port) {
+    const mainCache = await caches.open(CACHE_NAME);
+
+    let downloaded = 0;
+    let alreadyCached = 0;
+    const errors = [];
+
+    const total = APP_FILES.length;
+
+    for (let i = 0; i < total; i++) {
+        const file = APP_FILES[i];
+        const url = appURL(file);
+
+        const existing = await mainCache.match(url);
+
+        if (existing) {
+            alreadyCached++;
+
+            sendProgress(port, {
+                operation: "FETCH_MISSING",
+                current: i + 1,
+                total,
+                file,
+                status: "cached",
+                downloaded,
+                alreadyCached,
+                failed: errors.length
+            });
+
+            continue;
+        }
+
+        try {
+            await downloadFile(file, mainCache);
+            downloaded++;
+
+            sendProgress(port, {
+                operation: "FETCH_MISSING",
+                current: i + 1,
+                total,
+                file,
+                status: "downloaded",
+                downloaded,
+                alreadyCached,
+                failed: errors.length
+            });
+
+        } catch (error) {
+            console.error("Download failed:", file, error);
+
+            errors.push({
+                file,
+                error: error.message
+            });
+
+            sendProgress(port, {
+                operation: "FETCH_MISSING",
+                current: i + 1,
+                total,
+                file,
+                status: "failed",
+                error: error.message,
+                downloaded,
+                alreadyCached,
+                failed: errors.length
+            });
+        }
+    }
+
+    return {
+        success: errors.length === 0,
+        total,
+        downloaded,
+        alreadyCached,
+        failed: errors.length,
+        errors
+    };
+}
+
+/* ==========================================
+   COPY CACHE
+========================================== */
+
+async function copyCache(sourceName, destinationName) {
+    const source = await caches.open(sourceName);
+    const destination = await caches.open(destinationName);
+
+    const requests = await source.keys();
+
+    for (const request of requests) {
+        const response = await source.match(request);
+
+        if (!response) {
+            throw new Error(
+                "Missing response while copying: " + request.url
+            );
+        }
+
+        await destination.put(request, response.clone());
+    }
+
+    return requests.length;
+}
+
+/* ==========================================
+   BACK UP MAIN CACHE
+========================================== */
+
+async function backupMainCache() {
+    await caches.delete(BACKUP_CACHE_NAME);
+
+    const backup = await caches.open(BACKUP_CACHE_NAME);
+    const main = await caches.open(CACHE_NAME);
+
+    const requests = await main.keys();
+
+    try {
+        for (const request of requests) {
+            const response = await main.match(request);
+
+            if (!response) {
+                throw new Error(
+                    "Could not read existing cache entry: " + request.url
+                );
+            }
+
+            await backup.put(request, response.clone());
+        }
+    } catch (error) {
+        await caches.delete(BACKUP_CACHE_NAME);
+        throw error;
+    }
+
+    return requests.length;
+}
+
+/* ==========================================
+   RESTORE MAIN CACHE FROM BACKUP
+========================================== */
+
+async function restoreMainCache() {
+    const backup = await caches.open(BACKUP_CACHE_NAME);
+
+    const backupRequests = await backup.keys();
+
+    await caches.delete(CACHE_NAME);
+
+    const main = await caches.open(CACHE_NAME);
+
+    for (const request of backupRequests) {
+        const response = await backup.match(request);
+
+        if (!response) {
+            throw new Error(
+                "Could not restore cache entry: " + request.url
+            );
+        }
+
+        await main.put(request, response.clone());
+    }
+
+    return backupRequests.length;
+}
+
+/* ==========================================
+   REBUILD CACHE
+   1. Download everything to staging.
+   2. Back up the current main cache.
+   3. Replace the main cache.
+   4. Restore backup if replacement fails.
+
+   CacheStorage does not support a truly
+   atomic replacement. This is a rollback
+   strategy, not an atomic transaction.
+========================================== */
+
+async function rebuildCache(port) {
+    await caches.delete(STAGING_CACHE_NAME);
+
+    const staging = await caches.open(STAGING_CACHE_NAME);
+
+    const total = APP_FILES.length;
+    const errors = [];
+
+    /* STEP 1: DOWNLOAD ALL FILES TO STAGING */
+
+    for (let i = 0; i < total; i++) {
+        const file = APP_FILES[i];
+
+        try {
+            await downloadFile(file, staging);
+
+            sendProgress(port, {
+                operation: "CLEAR_CACHE_AND_FETCH_ALL",
+                phase: "downloading",
+                current: i + 1,
+                total,
+                file,
+                status: "downloaded",
+                failed: errors.length
+            });
+
+        } catch (error) {
+            console.error("Staging download failed:", file, error);
+
+            errors.push({
+                file,
+                error: error.message
+            });
+
+            sendProgress(port, {
+                operation: "CLEAR_CACHE_AND_FETCH_ALL",
+                phase: "downloading",
+                current: i + 1,
+                total,
+                file,
+                status: "failed",
+                error: error.message,
+                failed: errors.length
+            });
+        }
+    }
+
+    /* DO NOT TOUCH MAIN CACHE IF DOWNLOAD FAILED */
+
+    if (errors.length > 0) {
+        await caches.delete(STAGING_CACHE_NAME);
+
+        return {
+            success: false,
+            stage: "download",
+            message: "Some files could not be downloaded. Existing cache was preserved.",
+            total,
+            downloaded: total - errors.length,
+            failed: errors.length,
+            errors
+        };
+    }
+
+    /* STEP 2: BACK UP CURRENT MAIN CACHE */
+
+    sendProgress(port, {
+        operation: "CLEAR_CACHE_AND_FETCH_ALL",
+        phase: "backup",
+        message: "Backing up existing cache..."
+    });
+
+    try {
+        await backupMainCache();
+    } catch (error) {
+        await caches.delete(STAGING_CACHE_NAME);
+
+        return {
+            success: false,
+            stage: "backup",
+            message: "Backup failed. Existing cache was not replaced.",
+            error: error.message
+        };
+    }
+
+    /* STEP 3: REPLACE MAIN CACHE */
+
+    try {
+        sendProgress(port, {
+            operation: "CLEAR_CACHE_AND_FETCH_ALL",
+            phase: "replacing",
+            message: "Replacing existing cache..."
+        });
+
+        await caches.delete(CACHE_NAME);
+
+        const main = await caches.open(CACHE_NAME);
+        const stagingRequests = await staging.keys();
+
+        for (let i = 0; i < stagingRequests.length; i++) {
+            const request = stagingRequests[i];
+            const response = await staging.match(request);
+
+            if (!response) {
+                throw new Error(
+                    "Staged file could not be read: " + request.url
+                );
+            }
+
+            await main.put(request, response.clone());
+
+            sendProgress(port, {
+                operation: "CLEAR_CACHE_AND_FETCH_ALL",
+                phase: "replacing",
+                current: i + 1,
+                total: stagingRequests.length,
+                file: request.url,
+                status: "copied"
+            });
+        }
+
+        /* STEP 4: VERIFY THE NEW MAIN CACHE */
+
+        const verification = await getCacheStatus();
+
+        if (verification.missing > 0) {
+            throw new Error(
+                verification.missing +
+                " files are missing after cache replacement."
+            );
+        }
+
+        await caches.delete(STAGING_CACHE_NAME);
+        await caches.delete(BACKUP_CACHE_NAME);
+
+        return {
+            success: true,
+            total,
+            downloaded: total,
+            cached: verification.cached,
+            message: "All files were downloaded and cached successfully."
+        };
+
+    } catch (error) {
+        console.error("Cache replacement failed:", error);
+
+        /* ATTEMPT ROLLBACK */
+
+        try {
+            sendProgress(port, {
+                operation: "CLEAR_CACHE_AND_FETCH_ALL",
+                phase: "rollback",
+                message: "Replacement failed. Restoring previous cache..."
+            });
+
+            await restoreMainCache();
+
+            await caches.delete(STAGING_CACHE_NAME);
+            await caches.delete(BACKUP_CACHE_NAME);
+
+            return {
+                success: false,
+                stage: "replacement",
+                restored: true,
+                message: "Replacement failed. Previous cache was restored.",
+                error: error.message
+            };
+
+        } catch (restoreError) {
+            console.error("Cache restoration failed:", restoreError);
+
+            return {
+                success: false,
+                stage: "rollback",
+                restored: false,
+                message: "Replacement and restoration both failed. Backup cache was retained.",
+                error: error.message,
+                restoreError: restoreError.message
+            };
+        }
+    }
+}
+
+/* ==========================================
+   MESSAGE HANDLER
+========================================== */
+
+self.addEventListener("message", event => {
+    if (!event.data || !event.data.type) {
+        return;
+    }
+
+    const type = event.data.type;
+    const port = event.ports && event.ports[0];
+
+    event.waitUntil((async () => {
+        try {
+            let result;
+
+            switch (type) {
+
+                case "GET_CACHE_STATUS":
+                    result = await getCacheStatus();
+                    break;
+
+                case "FETCH_MISSING":
+                    result = await fetchMissingFiles(port);
+                    break;
+
+                case "CLEAR_CACHE_AND_FETCH_ALL":
+                    result = await rebuildCache(port);
+                    break;
+
+                /* Compatibility with existing app.js */
+
+                case "UPDATE_APP":
+                    result = await rebuildCache(port);
+                    break;
+
+                default:
+                    return;
+            }
+
+            sendFinal(port, result);
+
+        } catch (error) {
+            console.error("Service Worker operation failed:", error);
+
+            sendFinal(port, {
+                success: false,
+                error: error.message || "Unknown Service Worker error"
+            });
+        }
+    })());
+});
+
+/* ==========================================
    FETCH
+   Cache-first for files inside app scope.
 ========================================== */
 
 self.addEventListener("fetch", event => {
     const request = event.request;
-    if (request.method !== "GET") return;
+
+    if (request.method !== "GET") {
+        return;
+    }
 
     const url = new URL(request.url);
-    if (url.origin !== location.origin) return;
 
-    event.respondWith(
-        caches.open(CACHE_NAME)
-        .then(async cache => {
-            let cached = await cache.match(request);
-            if (cached) return cached;
+    if (url.origin !== self.location.origin) {
+        return;
+    }
 
-            // Strip leading slashes and query params for relative matching
-            const relativePath = url.pathname.replace(/^\/+\/?/, "").replace(/^porto\//, "");
-            cached = await cache.match(relativePath);
-            if (cached) return cached;
+    if (!isInsideScope(url)) {
+        return;
+    }
 
-            try {
-                const response = await fetch(request);
-                if (response && response.status === 200) {
-                    cache.put(relativePath, response.clone());
-                }
-                return response;
-            } catch (error) {
-                return cache.match("index.html");
+    event.respondWith((async () => {
+        const cache = await caches.open(CACHE_NAME);
+
+        /* Root URL should use index.html */
+
+        const scopeURL = new URL(self.registration.scope);
+
+        if (
+            request.mode === "navigate" &&
+            url.pathname === scopeURL.pathname
+        ) {
+            const indexResponse = await cache.match(
+                appURL("index.html")
+            );
+
+            if (indexResponse) {
+                return indexResponse;
             }
-        })
-    );
+        }
+
+        /* Try exact request first */
+
+        let cached = await cache.match(request);
+
+        if (cached) {
+            return cached;
+        }
+
+        /* Try matching without query parameters */
+
+        cached = await cache.match(request, {
+            ignoreSearch: true
+        });
+
+        if (cached) {
+            return cached;
+        }
+
+        /* Network fallback */
+
+        try {
+            const response = await fetch(request);
+
+            if (response && response.status === 200) {
+                const responseClone = response.clone();
+
+                event.waitUntil(
+                    cache.put(request, responseClone).catch(error => {
+                        console.warn("Could not cache response:", error);
+                    })
+                );
+            }
+
+            return response;
+
+        } catch (error) {
+            /* Offline navigation fallback */
+
+            if (request.mode === "navigate") {
+                const fallback = await cache.match(
+                    appURL("index.html")
+                );
+
+                if (fallback) {
+                    return fallback;
+                }
+            }
+
+            return new Response(
+                "You are offline and this file is not available in the cache.",
+                {
+                    status: 503,
+                    statusText: "Offline",
+                    headers: {
+                        "Content-Type": "text/plain; charset=utf-8"
+                    }
+                }
+            );
+        }
+    })());
 });
