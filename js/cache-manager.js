@@ -1,3 +1,4 @@
+
 "use strict";
 
 /* ==========================================
@@ -6,40 +7,44 @@
 ========================================== */
 
 (() => {
-
     /* ======================================
-       ELEMENTS
+       HTML ELEMENTS
     ====================================== */
 
-    const installButton =
-        document.getElementById("installButton");
+    const workerStatus = document.getElementById("workerStatus");
+    const cacheStatus = document.getElementById("cacheStatus");
+    const totalFiles = document.getElementById("totalFiles");
 
-    const verifyButton =
-        document.getElementById("verifyButton");
+    const installButton = document.getElementById("installPwaButton");
+    const installOfflineButton = document.getElementById("installOfflineButton");
+    const pwaMessage = document.getElementById("pwaMessage");
 
-    const fetchMissingButton =
-        document.getElementById("fetchMissingButton");
+    const verifyButton = document.getElementById("verifyButton");
+    const fetchMissingButton = document.getElementById("fetchMissingButton");
+    const viewFilesButton = document.getElementById("viewFilesButton");
+    const rebuildButton = document.getElementById("rebuildButton");
 
-    const clearFetchButton =
-        document.getElementById("clearFetchButton");
+    const progressTitle = document.getElementById("progressTitle");
+    const progressPercent = document.getElementById("progressPercent");
+    const progressBar = document.getElementById("progressBar");
+    const progressCount = document.getElementById("progressCount");
+    const progressPhase = document.getElementById("progressPhase");
+    const currentFile = document.getElementById("currentFile");
+    const operationMessage = document.getElementById("operationMessage");
 
-    const viewFilesButton =
-        document.getElementById("viewFilesButton");
+    const cachedCount = document.getElementById("cachedCount");
+    const missingCount = document.getElementById("missingCount");
+    const failedCount = document.getElementById("failedCount");
 
-    const progressBar =
-        document.getElementById("progressBar");
+    const fileListSection = document.getElementById("fileListSection");
+    const fileList = document.getElementById("fileList");
 
-    const progressText =
-        document.getElementById("progressText");
+    const showAllFiles = document.getElementById("showAllFiles");
+    const showCachedFiles = document.getElementById("showCachedFiles");
+    const showMissingFiles = document.getElementById("showMissingFiles");
 
-    const currentFile =
-        document.getElementById("currentFile");
-
-    const statusMessage =
-        document.getElementById("statusMessage");
-
-    const fileList =
-        document.getElementById("fileList");
+    const errorSection = document.getElementById("errorSection");
+    const errorList = document.getElementById("errorList");
 
 
     /* ======================================
@@ -50,75 +55,106 @@
     let deferredInstallPrompt = null;
     let operationRunning = false;
 
+    let currentFiles = [];
+    let currentFilter = "all";
+    let lastFailedCount = 0;
+
 
     /* ======================================
-       UI HELPERS
+       GENERAL UI
     ====================================== */
 
-    function setStatus(message, type = "info") {
-        if (!statusMessage) return;
+    function setMessage(message, type = "info") {
+        if (!operationMessage) return;
 
-        statusMessage.textContent = message;
-        statusMessage.dataset.status = type;
+        operationMessage.textContent = message;
+        operationMessage.dataset.status = type;
     }
 
 
     function setProgress(current, total) {
-        if (!progressBar) return;
-
         const percentage = total > 0
-            ? Math.round((current / total) * 100)
+            ? Math.min(100, Math.round((current / total) * 100))
             : 0;
 
-        progressBar.max = 100;
-        progressBar.value = percentage;
+        if (progressBar) {
+            progressBar.style.width = percentage + "%";
+        }
 
-        if (progressText) {
-            progressText.textContent =
-                percentage + "% (" +
-                current + " / " + total + ")";
+        if (progressPercent) {
+            progressPercent.textContent = percentage + "%";
+        }
+
+        if (progressCount) {
+            progressCount.textContent =
+                current + " / " + total + " file";
+        }
+    }
+
+
+    function resetProgress(title = "In attesa") {
+        if (progressTitle) {
+            progressTitle.textContent = title;
+        }
+
+        if (progressPhase) {
+            progressPhase.textContent = "Pronto";
+        }
+
+        setProgress(0, 0);
+
+        if (currentFile) {
+            currentFile.textContent =
+                "Nessuna operazione in corso.";
+        }
+    }
+
+
+    function setPhase(title, phase) {
+        if (progressTitle) {
+            progressTitle.textContent = title;
+        }
+
+        if (progressPhase) {
+            progressPhase.textContent = phase;
         }
     }
 
 
     function setCurrentFile(file) {
-        if (!currentFile) return;
-
-        currentFile.textContent = file || "";
-    }
-
-
-    function resetProgress() {
-        setProgress(0, 100);
-        setCurrentFile("");
+        if (currentFile) {
+            currentFile.textContent = file
+                ? "File: " + file
+                : "Nessuna operazione in corso.";
+        }
     }
 
 
     function setButtonsDisabled(disabled) {
         [
-            installButton,
             verifyButton,
             fetchMissingButton,
-            clearFetchButton,
-            viewFilesButton
+            viewFilesButton,
+            rebuildButton,
+            installOfflineButton
         ].forEach(button => {
-            if (button) {
-                button.disabled = disabled;
-            }
+            if (button) button.disabled = disabled;
         });
 
-        if (installButton && deferredInstallPrompt) {
-            installButton.disabled = disabled;
+        if (installButton) {
+            installButton.disabled =
+                disabled || !deferredInstallPrompt;
         }
     }
 
 
-    function startOperation() {
+    function startOperation(title) {
         if (operationRunning) return false;
 
         operationRunning = true;
+
         setButtonsDisabled(true);
-        resetProgress();
+        resetProgress(title);
 
         return true;
     }
@@ -131,18 +167,101 @@
 
 
     /* ======================================
+       SUMMARY
+    ====================================== */
+
+    function updateSummary(result) {
+        if (!result) return;
+
+        if (cachedCount) {
+            cachedCount.textContent =
+                result.cached ?? "—";
+        }
+
+        if (missingCount) {
+            missingCount.textContent =
+                result.missing ?? "—";
+        }
+
+        if (failedCount) {
+            failedCount.textContent =
+                lastFailedCount;
+        }
+
+        if (totalFiles) {
+            totalFiles.textContent =
+                result.total ?? "—";
+        }
+
+        if (cacheStatus) {
+            if (result.total === 0) {
+                cacheStatus.textContent = "Nessun file previsto";
+            } else if (result.missing === 0) {
+                cacheStatus.textContent = "Completa";
+            } else {
+                cacheStatus.textContent =
+                    result.cached + " / " + result.total +
+                    " file caricati";
+            }
+        }
+    }
+
+
+    /* ======================================
+       ERROR DISPLAY
+    ====================================== */
+
+    function showErrors(errors) {
+        if (!errorSection || !errorList) return;
+
+        errorList.replaceChildren();
+
+        if (!Array.isArray(errors) || errors.length === 0) {
+            errorSection.hidden = true;
+            return;
+        }
+
+        errorSection.hidden = false;
+
+        errors.forEach(item => {
+            const row = document.createElement("div");
+            row.className = "error-item";
+
+            const file = item.file || "Unknown file";
+            const message = item.error || "Unknown error";
+
+            row.textContent = file + " — " + message;
+
+            errorList.appendChild(row);
+        });
+    }
+
+
+    /* ======================================
        FILE LIST
     ====================================== */
 
-    function renderFiles(files) {
+    function renderFiles() {
         if (!fileList) return;
 
         fileList.replaceChildren();
 
-        if (!Array.isArray(files) || files.length === 0) {
+        const filteredFiles = currentFiles.filter(item => {
+            if (currentFilter === "cached") {
+                return item.cached;
+            }
+
+            if (currentFilter === "missing") {
+                return !item.cached;
+            }
+
+            return true;
+        });
+
+        if (filteredFiles.length === 0) {
             const empty = document.createElement("p");
 
-            empty.textContent = "No files to display.";
+            empty.textContent = "Nessun file da visualizzare.";
 
             fileList.appendChild(empty);
             return;
@@ -150,21 +269,19 @@
 
         const fragment = document.createDocumentFragment();
 
-        files.forEach(item => {
+        filteredFiles.forEach(item => {
             const row = document.createElement("div");
-
-            row.className = "cache-file-row";
+            row.className = "file-item";
 
             const name = document.createElement("span");
-
-            name.className = "cache-file-name";
+            name.className = "file-name";
             name.textContent = item.file;
 
             const status = document.createElement("span");
 
             status.className = item.cached
-                ? "cache-file-status cached"
-                : "cache-file-status missing";
+                ? "file-status cached"
+                : "file-status missing";
 
             status.textContent = item.cached
                 ? "Cached"
@@ -180,75 +297,94 @@
     }
 
 
+    function setFileFilter(filter) {
+        currentFilter = filter;
+
+        if (showAllFiles) {
+            showAllFiles.classList.toggle(
+                "active",
+                filter === "all"
+            );
+        }
+
+        if (showCachedFiles) {
+            showCachedFiles.classList.toggle(
+                "active",
+                filter === "cached"
+            );
+        }
+
+        if (showMissingFiles) {
+            showMissingFiles.classList.toggle(
+                "active",
+                filter === "missing"
+            );
+        }
+
+        renderFiles();
+    }
+
+
     /* ======================================
        SERVICE WORKER REGISTRATION
-
-       Registration happens only on this page.
     ====================================== */
 
     async function registerServiceWorker() {
         if (!("serviceWorker" in navigator)) {
             throw new Error(
-                "This browser does not support Service Workers."
+                "Questo browser non supporta i Service Worker."
             );
         }
 
         if (!window.isSecureContext) {
             throw new Error(
-                "Service Workers require HTTPS or localhost."
+                "Il Service Worker richiede HTTPS o localhost."
             );
         }
 
-        setStatus("Registering Service Worker...", "info");
+        if (workerStatus) {
+            workerStatus.textContent = "Registrazione...";
+        }
 
         registration = await navigator.serviceWorker.register(
             "./service-worker.js",
-            {
-                scope: "./"
-            }
+            { scope: "./" }
         );
 
         await navigator.serviceWorker.ready;
 
-        registration = await navigator.serviceWorker.getRegistration("./");
+        registration =
+            await navigator.serviceWorker.getRegistration("./");
 
         if (!registration || !registration.active) {
             throw new Error(
-                "Service Worker is not active yet. Please reload this page."
+                "Il Service Worker non è ancora attivo. Ricarica la pagina."
             );
         }
 
-        setStatus(
-            "Service Worker is ready. You can manage the cache.",
-            "success"
-        );
+        if (workerStatus) {
+            workerStatus.textContent = "Attivo";
+        }
 
         return registration;
     }
 
 
     /* ======================================
-       SEND COMMAND TO SERVICE WORKER
-
-       Progress messages are received through
-       MessageChannel. The final response is
-       resolved even when success is false,
-       so the interface can display details.
+       SERVICE WORKER COMMAND
     ====================================== */
 
     function sendCommand(type, onProgress) {
         return new Promise((resolve, reject) => {
-
             if (!registration || !registration.active) {
                 reject(
-                    new Error("Service Worker is not active.")
+                    new Error("Service Worker non attivo.")
                 );
                 return;
             }
 
-            const worker = registration.active;
-
             const channel = new MessageChannel();
+            const worker = registration.active;
 
             let completed = false;
 
@@ -256,7 +392,6 @@
                 if (completed) return;
 
                 completed = true;
-
                 channel.port1.close();
 
                 resolve(result);
@@ -286,7 +421,7 @@
 
                 reject(
                     new Error(
-                        "Could not read the Service Worker response."
+                        "Errore nella lettura della risposta del Service Worker."
                     )
                 );
             };
@@ -297,11 +432,45 @@
                     [channel.port2]
                 );
             } catch (error) {
+                completed = true;
                 channel.port1.close();
-
                 reject(error);
             }
         });
+    }
+
+
+    /* ======================================
+       REFRESH CACHE STATUS
+    ====================================== */
+
+    async function refreshFileStatus() {
+        const result = await sendCommand(
+            "GET_CACHE_STATUS"
+        );
+
+        if (!result.success) {
+            throw new Error(
+                result.error || "Verifica della cache non riuscita."
+            );
+        }
+
+        currentFiles = Array.isArray(result.files)
+            ? result.files
+            : [];
+
+        updateSummary(result);
+
+        if (fileListSection && !fileListSection.hidden) {
+            renderFiles();
+        }
+
+        setProgress(
+            result.cached || 0,
+            result.total || 0
+        );
+
+        return result;
     }
 
 
@@ -310,41 +479,35 @@
     ====================================== */
 
     async function verifyCache() {
-        if (!startOperation()) return;
+        if (!startOperation("Verifica cache")) return;
 
         try {
-            setStatus("Checking cached files...", "info");
+            setMessage("Controllo dei file presenti nella cache...");
 
-            const result = await sendCommand(
-                "GET_CACHE_STATUS"
-            );
+            setPhase("Verifica cache", "Controllo file");
 
-            if (!result.success) {
-                throw new Error(
-                    result.error || "Could not verify cache."
-                );
-            }
+            const result = await refreshFileStatus();
 
-            renderFiles(result.files);
+            lastFailedCount = 0;
+            if (failedCount) failedCount.textContent = "0";
 
-            setProgress(result.cached, result.total);
+            showErrors([]);
 
-            setStatus(
-                "Verification complete: " +
-                result.cached + " cached, " +
-                result.missing + " missing, " +
-                result.total + " total files.",
+            setMessage(
+                "Verifica completata: " +
+                result.cached + " presenti, " +
+                result.missing + " mancanti, " +
+                result.total + " totali.",
                 result.missing === 0 ? "success" : "warning"
             );
 
-        } catch (error) {
-            console.error(error);
+            setPhase("Verifica completata", "Completato");
 
-            setStatus(
-                "Verification failed: " + error.message,
+        } catch (error) {
+            setMessage(
+                "Errore durante la verifica: " + error.message,
                 "error"
             );
-
         } finally {
             finishOperation();
         }
@@ -352,17 +515,16 @@
 
 
     /* ======================================
-       FETCH MISSING FILES
+       FETCH MISSING
     ====================================== */
 
     async function fetchMissingFiles() {
-        if (!startOperation()) return;
+        if (!startOperation("Download file mancanti")) return;
 
         try {
-            setStatus(
-                "Downloading missing files...",
-                "info"
-            );
+            setMessage("Download dei file mancanti in corso...");
+
+            setPhase("Download", "Preparazione");
 
             const result = await sendCommand(
                 "FETCH_MISSING",
@@ -377,44 +539,56 @@
                     if (data.file) {
                         setCurrentFile(data.file);
                     }
+
+                    if (progressTitle) {
+                        progressTitle.textContent =
+                            "Download file mancanti";
+                    }
+
+                    if (progressPhase) {
+                        progressPhase.textContent =
+                            data.status || "Download";
+                    }
                 }
             );
 
+            if (!result.success) {
+                lastFailedCount = result.failed || 0;
+                showErrors(result.errors || []);
+            } else {
+                lastFailedCount = 0;
+                showErrors([]);
+            }
+
+            const status = await refreshFileStatus();
+
+            if (failedCount) {
+                failedCount.textContent = lastFailedCount;
+            }
+
             if (result.success) {
-                setStatus(
-                    "Download complete. " +
-                    result.downloaded +
-                    " new files downloaded. " +
-                    result.alreadyCached +
-                    " files were already cached.",
+                setMessage(
+                    "Download completato. " +
+                    result.downloaded + " nuovi file scaricati; " +
+                    result.alreadyCached + " già presenti.",
                     "success"
                 );
             } else {
-                const failedFiles = (result.errors || [])
-                    .map(item => item.file)
-                    .join(", ");
-
-                setStatus(
-                    "Download completed with errors. " +
-                    result.downloaded +
-                    " downloaded, " +
-                    result.failed +
-                    " failed. " +
-                    failedFiles,
+                setMessage(
+                    "Download completato con errori. " +
+                    result.downloaded + " scaricati; " +
+                    result.failed + " non scaricati.",
                     "error"
                 );
             }
 
-            await refreshFileStatus();
+            setPhase("Download completato", "Completato");
 
         } catch (error) {
-            console.error(error);
-
-            setStatus(
-                "Download failed: " + error.message,
+            setMessage(
+                "Download non riuscito: " + error.message,
                 "error"
             );
-
         } finally {
             finishOperation();
         }
@@ -422,16 +596,26 @@
 
 
     /* ======================================
+       INSTALL OFFLINE FILES
+       Downloads missing files only.
+    ====================================== */
+
+    async function installOfflineFiles() {
+        await fetchMissingFiles();
+    }
+
+
+    /* ======================================
        CLEAR CACHE & FETCH ALL
     ====================================== */
 
-    async function clearCacheAndFetchAll() {
-        if (!startOperation()) return;
+    async function rebuildCache() {
+        if (!startOperation("Ricostruzione cache")) return;
 
         const confirmed = window.confirm(
-            "This will download all application files again. " +
-            "The existing cache will be backed up before replacement. " +
-            "Continue?"
+            "Questa operazione scaricherà nuovamente tutti i file. " +
+            "La cache esistente verrà salvata prima della sostituzione. " +
+            "Vuoi continuare?"
         );
 
         if (!confirmed) {
@@ -440,18 +624,15 @@
         }
 
         try {
-            setStatus(
-                "Preparing full cache replacement...",
-                "info"
-            );
+            setMessage("Preparazione della ricostruzione della cache...");
 
             const result = await sendCommand(
                 "CLEAR_CACHE_AND_FETCH_ALL",
                 data => {
                     if (data.phase === "downloading") {
-                        setStatus(
-                            "Downloading files...",
-                            "info"
+                        setPhase(
+                            "Download di tutti i file",
+                            "Download"
                         );
 
                         if (data.total) {
@@ -467,16 +648,20 @@
                     }
 
                     if (data.phase === "backup") {
-                        setStatus(
-                            "Backing up existing cache...",
-                            "info"
+                        setPhase(
+                            "Backup cache",
+                            "Salvataggio"
+                        );
+
+                        setMessage(
+                            "Salvataggio della cache esistente..."
                         );
                     }
 
                     if (data.phase === "replacing") {
-                        setStatus(
-                            "Replacing existing cache...",
-                            "info"
+                        setPhase(
+                            "Sostituzione cache",
+                            "Sostituzione"
                         );
 
                         if (data.total) {
@@ -485,60 +670,77 @@
                                 data.total
                             );
                         }
+
+                        if (data.file) {
+                            setCurrentFile(data.file);
+                        }
                     }
 
                     if (data.phase === "rollback") {
-                        setStatus(
-                            "Replacement failed. Restoring previous cache...",
-                            "warning"
+                        setPhase(
+                            "Ripristino cache",
+                            "Rollback"
+                        );
+
+                        setMessage(
+                            "Errore nella sostituzione. Ripristino della cache precedente..."
                         );
                     }
                 }
             );
 
             if (result.success) {
+                lastFailedCount = 0;
+                showErrors([]);
+
+                setMessage(
+                    "Operazione completata. Tutti i " +
+                    result.total +
+                    " file sono stati scaricati e memorizzati.",
+                    "success"
+                );
+
                 setProgress(
                     result.cached || result.total,
                     result.total
                 );
 
-                setStatus(
-                    "Success! All " +
-                    result.total +
-                    " application files have been downloaded and cached.",
-                    "success"
-                );
+                setPhase("Cache completata", "Completato");
 
             } else {
+                lastFailedCount = result.failed || 0;
+
+                showErrors(result.errors || []);
+
                 let message = result.message ||
-                    "Cache replacement failed.";
+                    "Ricostruzione della cache non riuscita.";
 
                 if (result.error) {
                     message += " " + result.error;
                 }
 
                 if (result.restored === true) {
-                    message += " Your previous cache was restored.";
+                    message += " La cache precedente è stata ripristinata.";
                 }
 
                 if (result.restored === false) {
-                    message +=
-                        " The backup cache was retained because restoration failed.";
+                    message += " Il backup è stato conservato.";
                 }
 
-                setStatus(message, "error");
+                setMessage(message, "error");
             }
 
             await refreshFileStatus();
 
-        } catch (error) {
-            console.error(error);
+            if (failedCount) {
+                failedCount.textContent = lastFailedCount;
+            }
 
-            setStatus(
-                "Cache operation failed: " + error.message,
+        } catch (error) {
+            setMessage(
+                "Operazione non riuscita: " + error.message,
                 "error"
             );
-
         } finally {
             finishOperation();
         }
@@ -546,57 +748,38 @@
 
 
     /* ======================================
-       VIEW / REFRESH FILE STATUS
+       VIEW FILES
     ====================================== */
 
-    async function refreshFileStatus() {
-        const result = await sendCommand(
-            "GET_CACHE_STATUS"
-        );
-
-        if (result.success) {
-            renderFiles(result.files);
-
-            setProgress(
-                result.cached,
-                result.total
-            );
-        }
-
-        return result;
-    }
-
-
     async function viewFiles() {
-        if (!startOperation()) return;
+        if (!startOperation("Elenco dei file")) return;
 
         try {
-            setStatus(
-                "Loading file list...",
-                "info"
-            );
+            setMessage("Caricamento dell'elenco dei file...");
 
             const result = await refreshFileStatus();
 
-            setStatus(
-                "Showing " +
-                result.total +
-                " expected files. " +
-                result.cached +
-                " cached and " +
-                result.missing +
-                " missing.",
+            if (fileListSection) {
+                fileListSection.hidden = false;
+            }
+
+            setFileFilter("all");
+
+            setMessage(
+                "Elenco caricato: " +
+                result.total + " file previsti, " +
+                result.cached + " presenti, " +
+                result.missing + " mancanti.",
                 "success"
             );
 
-        } catch (error) {
-            console.error(error);
+            setPhase("Elenco caricato", "Completato");
 
-            setStatus(
-                "Could not load file list: " + error.message,
+        } catch (error) {
+            setMessage(
+                "Impossibile caricare i file: " + error.message,
                 "error"
             );
-
         } finally {
             finishOperation();
         }
@@ -615,14 +798,13 @@
             deferredInstallPrompt = event;
 
             if (installButton) {
-                installButton.hidden = false;
-                installButton.disabled = false;
+                installButton.disabled = operationRunning;
             }
 
-            setStatus(
-                "The application can be installed.",
-                "success"
-            );
+            if (pwaMessage) {
+                pwaMessage.textContent =
+                    "Compendio è pronto per essere installato.";
+            }
         }
     );
 
@@ -633,54 +815,47 @@
             deferredInstallPrompt = null;
 
             if (installButton) {
-                installButton.hidden = true;
+                installButton.disabled = true;
             }
 
-            setStatus(
-                "Compendio has been installed.",
-                "success"
-            );
+            if (pwaMessage) {
+                pwaMessage.textContent =
+                    "Compendio è stato installato.";
+            }
         }
     );
 
 
     async function installApp() {
         if (!deferredInstallPrompt) {
-            setStatus(
-                "The installation prompt is not available in this browser. " +
-                "Use the browser menu and choose Install App or Add to Home Screen.",
-                "warning"
-            );
+            if (pwaMessage) {
+                pwaMessage.textContent =
+                    "Installazione automatica non disponibile. " +
+                    "Apri il menu del browser e scegli " +
+                    "'Installa app' oppure 'Aggiungi alla schermata Home'.";
+            }
 
             return;
         }
 
         try {
-            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.prompt();
 
             const choice =
                 await deferredInstallPrompt.userChoice;
 
-            if (choice.outcome === "accepted") {
-                setStatus(
-                    "Installation accepted.",
-                    "success"
-                );
-            } else {
-                setStatus(
-                    "Installation was cancelled.",
-                    "warning"
-                );
+            if (pwaMessage) {
+                pwaMessage.textContent =
+                    choice.outcome === "accepted"
+                        ? "Installazione accettata."
+                        : "Installazione annullata.";
             }
 
         } catch (error) {
-            console.error(error);
-
-            setStatus(
-                "Installation failed: " + error.message,
-                "error"
-            );
-
+            if (pwaMessage) {
+                pwaMessage.textContent =
+                    "Errore di installazione: " + error.message;
+            }
         } finally {
             deferredInstallPrompt = null;
 
@@ -696,10 +871,7 @@
     ====================================== */
 
     if (verifyButton) {
-        verifyButton.addEventListener(
-            "click",
-            verifyCache
-        );
+        verifyButton.addEventListener("click", verifyCache);
     }
 
     if (fetchMissingButton) {
@@ -709,10 +881,17 @@
         );
     }
 
-    if (clearFetchButton) {
-        clearFetchButton.addEventListener(
+    if (installOfflineButton) {
+        installOfflineButton.addEventListener(
             "click",
-            clearCacheAndFetchAll
+            installOfflineFiles
+        );
+    }
+
+    if (rebuildButton) {
+        rebuildButton.addEventListener(
+            "click",
+            rebuildCache
         );
     }
 
@@ -730,22 +909,67 @@
         );
     }
 
+    if (showAllFiles) {
+        showAllFiles.addEventListener(
+            "click",
+            () => setFileFilter("all")
+        );
+    }
+
+    if (showCachedFiles) {
+        showCachedFiles.addEventListener(
+            "click",
+            () => setFileFilter("cached")
+        );
+    }
+
+    if (showMissingFiles) {
+        showMissingFiles.addEventListener(
+            "click",
+            () => setFileFilter("missing")
+        );
+    }
+
 
     /* ======================================
        INITIALIZATION
     ====================================== */
 
     async function initialize() {
+        resetProgress();
+
         if (installButton) {
-            installButton.hidden = true;
+            installButton.disabled = true;
         }
 
-        resetProgress();
+        if (pwaMessage) {
+            pwaMessage.textContent =
+                "In attesa della disponibilità di installazione del browser...";
+        }
 
         try {
             await registerServiceWorker();
 
-            await refreshFileStatus();
+            const result = await refreshFileStatus();
+
+            setMessage(
+                "Sistema pronto. " +
+                result.cached + " file presenti e " +
+                result.missing + " mancanti.",
+                "success"
+            );
+
+            setPhase("Sistema pronto", "Pronto");
+
+            if (failedCount) {
+                failedCount.textContent = "0";
+            }
+
+            if (!deferredInstallPrompt && pwaMessage) {
+                pwaMessage.textContent =
+                    "Se non compare il pulsante di installazione automatica, " +
+                    "usa il menu del browser: Installa app / Aggiungi alla schermata Home.";
+            }
 
         } catch (error) {
             console.error(
@@ -753,9 +977,12 @@
                 error
             );
 
-            setStatus(
-                "Cache Manager could not initialize: " +
-                error.message,
+            if (workerStatus) {
+                workerStatus.textContent = "Errore";
+            }
+
+            setMessage(
+                "Inizializzazione non riuscita: " + error.message,
                 "error"
             );
         }
