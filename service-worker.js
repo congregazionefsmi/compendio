@@ -3,7 +3,7 @@
    SERVICE WORKER
 ========================================== */
 
-const CACHE_NAME = "compendio-v9.0.19";
+const CACHE_NAME = "compendio-v9.0.20";
 const UPDATE_CACHE_NAME = CACHE_NAME + "-update";
 
 /* ==========================================
@@ -17,8 +17,10 @@ const APP_FILES = [
     "app-config.json",
     "assets/icon.png",
     "basic-prayers.html",
+    "cache-manager.html",
     "COLAB GOOGLE 2026.txt",
     "costituzioni.html",
+    "css/cache-manager.css",
     "css/draggable-tuner.css",
     "css/guitar-tuner.css",
     "css/overlay.css",
@@ -51,6 +53,7 @@ const APP_FILES = [
     "index.html",
     "js/aggiornamenti.js",
     "js/app.js",
+    "js/cache-manager.js",
     "js/constitution.js",
     "js/draggable-tuner.js",
     "js/guitar-tuner working detection.js",

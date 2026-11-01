@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="it">
 <head>
@@ -134,7 +135,43 @@
         </p>
     </footer>
 
-    <!-- Service Worker Registration -->
+    <!-- CACHE MANAGER LINK: BROWSER / PWA ONLY -->
+    <div id="cacheManagerLink" hidden
+         style="text-align:center; padding: 10px 0 20px;">
+
+        <a href="cache-manager.html"
+           style="
+               color: #1683c6;
+               font-family: Georgia, 'Times New Roman', serif;
+               font-size: 13px;
+               text-decoration: none;
+               opacity: 0.8;
+           ">
+            ⚙ Gestione Cache
+        </a>
+
+    </div>
+
+    <!-- SHOW CACHE MANAGER ONLY OUTSIDE CORDOVA -->
+    <script>
+        (() => {
+            const link = document.getElementById("cacheManagerLink");
+
+            function updateCacheManagerVisibility() {
+                link.hidden = !!window.cordova;
+            }
+
+            updateCacheManagerVisibility();
+
+            document.addEventListener(
+                "deviceready",
+                updateCacheManagerVisibility,
+                false
+            );
+        })();
+    </script>
+
+    <!-- SERVICE WORKER REGISTRATION -->
     <script>
         if ("serviceWorker" in navigator) {
             window.addEventListener("load", () => {
@@ -144,6 +181,7 @@
             });
         }
     </script>
+
     <script src="js/app.js"></script>
 
 </body>

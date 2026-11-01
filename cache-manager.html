@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#4AAEE8">
+
+    <title>Gestione Cache - Compendio</title>
+
+    <link rel="stylesheet" href="css/cache-manager.css">
+</head>
+
+<body>
+
+    <header class="manager-header">
+        <a href="index.html" class="back-button" aria-label="Back to home">
+            &#8592;
+        </a>
+
+        <div class="header-title">
+            <h1>Gestione Cache</h1>
+            <p>Compendio di Preghiere</p>
+        </div>
+    </header>
+
+    <main class="manager-container">
+
+        <section class="intro-section">
+            <h2>Gestione dei file dell'applicazione</h2>
+
+            <p>
+                Controlla i file salvati offline e assicurati che
+                l'applicazione sia completamente disponibile anche
+                senza connessione Internet.
+            </p>
+        </section>
+
+        <section class="cache-summary">
+
+            <div class="summary-card">
+                <span class="summary-label">File previsti</span>
+                <strong id="totalFiles">—</strong>
+            </div>
+
+            <div class="summary-card">
+                <span class="summary-label">File salvati</span>
+                <strong id="cachedFiles">—</strong>
+            </div>
+
+            <div class="summary-card">
+                <span class="summary-label">File mancanti</span>
+                <strong id="missingFiles">—</strong>
+            </div>
+
+        </section>
+
+        <section class="version-section">
+            <span>Versione cache:</span>
+            <strong id="cacheVersion">Non verificata</strong>
+        </section>
+
+        <section class="actions-section">
+
+            <h2>Operazioni</h2>
+
+            <button
+                type="button"
+                id="verifyButton"
+                class="action-button secondary-button">
+
+                <span class="button-title">Verifica Cache</span>
+                <small>Controlla i file senza scaricarli</small>
+
+            </button>
+
+            <button
+                type="button"
+                id="missingButton"
+                class="action-button secondary-button">
+
+                <span class="button-title">Scarica File Mancanti</span>
+                <small>Scarica soltanto i file non presenti</small>
+
+            </button>
+
+            <button
+                type="button"
+                id="rebuildButton"
+                class="action-button primary-button">
+
+                <span class="button-title">Svuota e Ricrea Cache</span>
+                <small>
+                    Scarica tutti i file e aggiorna la cache
+                    solo se il download è completo
+                </small>
+
+            </button>
+
+            <button
+                type="button"
+                id="filesButton"
+                class="action-button secondary-button">
+
+                <span class="button-title">Visualizza File</span>
+                <small>Mostra lo stato di ogni singolo file</small>
+
+            </button>
+
+        </section>
+
+        <section id="progressSection" class="progress-section" hidden>
+
+            <div class="progress-heading">
+                <strong id="progressTitle">Operazione in corso...</strong>
+                <span id="progressPercent">0%</span>
+            </div>
+
+            <div
+                class="progress-track"
+                role="progressbar"
+                aria-label="Operation progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+                id="progressBar">
+
+                <div id="progressFill" class="progress-fill"></div>
+
+            </div>
+
+            <p id="progressDetails">Preparazione...</p>
+
+            <p id="currentFile" class="current-file"></p>
+
+        </section>
+
+        <section id="resultSection" class="result-section" hidden>
+            <h2 id="resultTitle">Risultato</h2>
+            <p id="resultMessage"></p>
+        </section>
+
+        <section id="fileSection" class="file-section" hidden>
+
+            <div class="file-heading">
+                <h2>Elenco dei file</h2>
+
+                <span id="fileCount">0 file</span>
+            </div>
+
+            <div class="file-filters">
+                <button
+                    type="button"
+                    class="filter-button active"
+                    data-filter="all">
+                    Tutti
+                </button>
+
+                <button
+                    type="button"
+                    class="filter-button"
+                    data-filter="cached">
+                    Salvati
+                </button>
+
+                <button
+                    type="button"
+                    class="filter-button"
+                    data-filter="missing">
+                    Mancanti
+                </button>
+
+                <button
+                    type="button"
+                    class="filter-button"
+                    data-filter="failed">
+                    Errori
+                </button>
+            </div>
+
+            <div id="fileList" class="file-list">
+
+                <p class="empty-message">
+                    Premi "Verifica Cache" per controllare i file.
+                </p>
+
+            </div>
+
+        </section>
+
+        <footer class="manager-footer">
+            <p>Compendio di Preghiere</p>
+            <p>Gestione della cache offline</p>
+        </footer>
+
+    </main>
+
+    <script src="js/cache-manager.js"></script>
+
+</body>
+</html>

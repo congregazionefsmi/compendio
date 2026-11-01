@@ -1,18 +1,33 @@
+
 $ErrorActionPreference = 'Stop'
 
 try {
-    if (-not (Test-Path ".\service-worker.js")) {
-        throw "service-worker.js not found."
+    # =========================================================
+    # 0. PROJECT LOCATION
+    # =========================================================
+
+    $basePath = $PSScriptRoot
+
+    if ([string]::IsNullOrWhiteSpace($basePath)) {
+        throw "Could not determine the project directory."
     }
 
-    $content = Get-Content ".\service-worker.js" -Raw
+    $serviceWorkerPath = Join-Path $basePath "service-worker.js"
+    $backupPath = Join-Path $basePath "service-worker.js.bak"
 
-    # ---------------------------------------------------------
-    # 1. INCREMENT CACHE VERSION (compendio-v9.0.6 -> compendio-v9.0.7)
-    # ---------------------------------------------------------
+    if (-not (Test-Path -LiteralPath $serviceWorkerPath -PathType Leaf)) {
+        throw "service-worker.js not found in: $basePath"
+    }
+
+    $content = Get-Content -LiteralPath $serviceWorkerPath -Raw
+
+    # =========================================================
+    # 1. INCREMENT CACHE VERSION
+    # =========================================================
 
     $pattern = 'const\s+CACHE_NAME\s*=\s*["'']compendio-v(\d+)\.(\d+)\.(\d+)["'']\s*;'
-    $match = [regex]::Match($content,$pattern)
+
+    $match = [regex]::Match($content, $pattern)
 
     if (-not $match.Success) {
         throw 'Could not find CACHE_NAME in the expected format: compendio-v9.0.0'
@@ -23,19 +38,22 @@ try {
     $patch = [int]$match.Groups[3].Value + 1
 
     $version = "$major.$minor.$patch"
+
     $newVersionLine = 'const CACHE_NAME = "compendio-v' + $version + '";'
 
     $content = [regex]::Replace(
-        $content,$pattern,
+        $content,
+        $pattern,
         [System.Text.RegularExpressions.MatchEvaluator]{
-            param($m)$newVersionLine
+            param($m)
+            return $newVersionLine
         },
         1
     )
 
-    # ---------------------------------------------------------
-    # 2. SCAN PROJECT FILES (Relative Paths)
-    # ---------------------------------------------------------
+    # =========================================================
+    # 2. EXCLUDED DIRECTORIES AND FILES
+    # =========================================================
 
     $excludedFolders = @(
         '.git',
@@ -53,23 +71,47 @@ try {
         'update-service-worker.bat'
     )
 
-    $basePath = (Get-Location).Path
+    $excludedExtensions = @(
+        '.bat',
+        '.ps1',
+        '.bak'
+    )
+
+    # =========================================================
+    # 3. SCAN PROJECT FILES
+    # =========================================================
+
+    Write-Host ''
+    Write-Host 'Scanning project files...' -ForegroundColor Cyan
 
     $files = @(
-        Get-ChildItem ".\." -Recurse -File |
+        Get-ChildItem -LiteralPath $basePath -Recurse -File |
         Where-Object {
+
             $relative = $_.FullName.Substring($basePath.Length).
                 TrimStart([char[]]@('\', '/'))
 
-            $parts =$relative -split '[\\/]'
+            $parts = $relative -split '[\\/]'
 
-            ($parts[0] -notin$excludedFolders) -and
-            ($_.Name -notin$excludedFiles) -and
-            ($_.Extension -notin @('.bat', '.ps1', '.bak'))
+            $folderExcluded = $false
+
+            foreach ($part in $parts) {
+                if ($part -in $excludedFolders) {
+                    $folderExcluded = $true
+                    break
+                }
+            }
+
+            $folderExcluded -eq $false -and
+            $_.Name -notin $excludedFiles -and
+            $_.Extension.ToLowerInvariant() -notin $excludedExtensions
+
         } |
         ForEach-Object {
+
             $_.FullName.Substring($basePath.Length).
                 TrimStart([char[]]@('\', '/')).Replace('\', '/')
+
         } |
         Sort-Object -Unique
     )
@@ -78,9 +120,11 @@ try {
         throw 'No project files found.'
     }
 
-    # ---------------------------------------------------------
-    # 3. REBUILD APP_FILES
-    # ---------------------------------------------------------
+    # =========================================================
+    # 4. REBUILD APP_FILES
+    # =========================================================
+
+    Write-Host "Files discovered: $($files.Count)" -ForegroundColor Cyan
 
     $entries = ($files | ForEach-Object {
         '    "' + $_ + '"'
@@ -90,44 +134,92 @@ try {
 
     $arrayPattern = 'const\s+APP_FILES\s*=\s*\[[\s\S]*?\]\s*;'
 
-    if (-not [regex]::IsMatch($content,$arrayPattern)) {
+    if (-not [regex]::IsMatch($content, $arrayPattern)) {
         throw 'Could not find the APP_FILES array.'
     }
 
     $content = [regex]::Replace(
-        $content,$arrayPattern,
+        $content,
+        $arrayPattern,
         [System.Text.RegularExpressions.MatchEvaluator]{
-            param($m)$array
+            param($m)
+            return $array
         },
         1
     )
 
-    # ---------------------------------------------------------
-    # 4. BACKUP AND WRITE
-    # ---------------------------------------------------------
+    # =========================================================
+    # 5. BACKUP ORIGINAL SERVICE WORKER
+    # =========================================================
 
-    Copy-Item ".\service-worker.js" ".\service-worker.js.bak" -Force
+    Copy-Item `
+        -LiteralPath $serviceWorkerPath `
+        -Destination $backupPath `
+        -Force
 
-    [System.IO.File]::WriteAllText(
-        ".\service-worker.js",
-        $content,
-        [System.Text.UTF8Encoding]::new($false)
-    )
+    # =========================================================
+    # 6. WRITE UPDATED SERVICE WORKER
+    # =========================================================
+
+    $tempPath = Join-Path $basePath "service-worker.tmp.js"
+
+    try {
+
+        [System.IO.File]::WriteAllText(
+            $tempPath,
+            $content,
+            [System.Text.UTF8Encoding]::new($false)
+        )
+
+        Move-Item `
+            -LiteralPath $tempPath `
+            -Destination $serviceWorkerPath `
+            -Force
+
+    }
+    catch {
+
+        if (Test-Path -LiteralPath $tempPath) {
+            Remove-Item -LiteralPath $tempPath -Force
+        }
+
+        throw
+    }
+
+    # =========================================================
+    # 7. SUCCESS REPORT
+    # =========================================================
 
     Write-Host ''
     Write-Host '==========================================' -ForegroundColor Green
-    Write-Host '  COMPENDIO DI PREGHIERE - UPDATE SUCCESSFUL' -ForegroundColor Green
+    Write-Host '  COMPENDIO DI PREGHIERE' -ForegroundColor Green
+    Write-Host '  SERVICE WORKER UPDATE SUCCESSFUL' -ForegroundColor Green
     Write-Host '==========================================' -ForegroundColor Green
+
+    Write-Host ''
+    Write-Host "Project directory : $basePath"
     Write-Host "New cache version: compendio-v$version"
     Write-Host "Files in APP_FILES: $($files.Count)"
-    Write-Host "Backup: service-worker.js.bak"
+    Write-Host "Backup created   : service-worker.js.bak"
+
+    Write-Host ''
+    Write-Host 'Your existing Service Worker logic has been preserved.' -ForegroundColor Green
 
 }
 catch {
+
     Write-Host ''
-    Write-Host 'ERROR: Update failed.' -ForegroundColor Red
+    Write-Host '==========================================' -ForegroundColor Red
+    Write-Host '  SERVICE WORKER UPDATE FAILED' -ForegroundColor Red
+    Write-Host '==========================================' -ForegroundColor Red
+
+    Write-Host ''
     Write-Host $_.Exception.Message -ForegroundColor Red
-    Write-Host $_.ScriptStackTrace -ForegroundColor Yellow
+
+    if ($_.ScriptStackTrace) {
+        Write-Host $_.ScriptStackTrace -ForegroundColor Yellow
+    }
+
 }
 
 Write-Host ''
