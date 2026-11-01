@@ -5,6 +5,8 @@
 
 const CACHE_NAME = "compendio-v9.0.22";
 const UPDATE_CACHE_NAME = CACHE_NAME + "-update";
+const STAGING_CACHE_NAME = CACHE_NAME + "-staging";
+const BACKUP_CACHE_NAME = CACHE_NAME + "-backup";
 
 /* ==========================================
    FILES TO CACHE (Relative paths)
@@ -684,6 +686,92 @@ function isInsideScope(url) {
     return url.href.startsWith(self.registration.scope);
 }
 
+/* ==========================================
+   OFFLINE NAVIGATION RESOLUTION
+   Supports:
+   - page.html
+   - page
+   - nested/page.html
+   - nested/page
+   - trailing slashes
+   - query parameters
+========================================== */
+
+async function findCachedNavigation(cache, url) {
+    const scopeURL = new URL(self.registration.scope);
+
+    const pathname = url.pathname;
+    const search = url.search;
+
+    const candidates = [];
+
+    function addCandidate(path) {
+        if (!path) return;
+
+        if (!candidates.includes(path)) {
+            candidates.push(path);
+        }
+    }
+
+    // 1. Original URL
+    addCandidate(pathname);
+
+    // 2. Remove trailing slash
+    let cleanPath = pathname;
+
+    if (
+        cleanPath.endsWith("/") &&
+        cleanPath !== scopeURL.pathname
+    ) {
+        cleanPath = cleanPath.slice(0, -1);
+        addCandidate(cleanPath);
+    }
+
+    // 3. Add or remove .html
+    const lastSegment = cleanPath.split("/").pop();
+
+    if (lastSegment && !lastSegment.includes(".")) {
+        // Extensionless URL -> HTML file
+        addCandidate(cleanPath + ".html");
+
+        // Also try directory index
+        addCandidate(cleanPath + "/index.html");
+
+    } else if (lastSegment.toLowerCase().endsWith(".html")) {
+        // HTML URL -> extensionless URL
+        addCandidate(
+            cleanPath.slice(0, -5)
+        );
+    }
+
+    // 4. Try all candidates in the active cache
+    for (const candidate of candidates) {
+        const candidateURL = new URL(
+            candidate + search,
+            url.origin
+        );
+
+        // First: exact URL, including query
+        let response = await cache.match(candidateURL.href);
+
+        if (response) {
+            return response;
+        }
+
+        // Second: ignore query parameters
+        response = await cache.match(candidateURL.href, {
+            ignoreSearch: true
+        });
+
+        if (response) {
+            return response;
+        }
+    }
+
+    return null;
+}
+
+
 function sendProgress(port, data) {
     if (!port) return;
 
@@ -1228,6 +1316,14 @@ self.addEventListener("message", event => {
 /* ==========================================
    FETCH
    Cache-first for files inside app scope.
+
+   Supports:
+   - HTML and extensionless URLs
+   - Nested navigation paths
+   - Trailing slashes
+   - Query parameters
+   - Songbook HTML files
+   - Encoded filenames and spaces
 ========================================== */
 
 self.addEventListener("fetch", event => {
@@ -1249,10 +1345,11 @@ self.addEventListener("fetch", event => {
 
     event.respondWith((async () => {
         const cache = await caches.open(CACHE_NAME);
-
-        /* Root URL should use index.html */
-
         const scopeURL = new URL(self.registration.scope);
+
+        /* ==================================
+           1. ROOT HOMEPAGE
+        ================================== */
 
         if (
             request.mode === "navigate" &&
@@ -1267,7 +1364,9 @@ self.addEventListener("fetch", event => {
             }
         }
 
-        /* Try exact request first */
+        /* ==================================
+           2. EXACT CACHE MATCH
+        ================================== */
 
         let cached = await cache.match(request);
 
@@ -1275,7 +1374,12 @@ self.addEventListener("fetch", event => {
             return cached;
         }
 
-        /* Try matching without query parameters */
+        /* ==================================
+           3. MATCH WITHOUT QUERY PARAMETERS
+
+           Important for:
+           songbook-viewer.html?file=...
+        ================================== */
 
         cached = await cache.match(request, {
             ignoreSearch: true
@@ -1285,25 +1389,48 @@ self.addEventListener("fetch", event => {
             return cached;
         }
 
-        /* Network fallback */
+        /* ==================================
+           4. NAVIGATION URL RESOLUTION
+
+           Examples:
+
+           /mass-guide
+           /mass-guide.html
+
+           /prayers/angelus
+           /prayers/angelus.html
+
+           /mass-guide/
+           /mass-guide.html
+        ================================== */
+
+        if (request.mode === "navigate") {
+            cached = await findCachedNavigation(
+                cache,
+                url
+            );
+
+            if (cached) {
+                return cached;
+            }
+        }
+
+        /* ==================================
+           5. NETWORK FALLBACK
+        ================================== */
 
         try {
-            const response = await fetch(request);
-
-            if (response && response.status === 200) {
-                const responseClone = response.clone();
-
-                event.waitUntil(
-                    cache.put(request, responseClone).catch(error => {
-                        console.warn("Could not cache response:", error);
-                    })
-                );
-            }
-
-            return response;
+            return await fetch(request);
 
         } catch (error) {
-            /* Offline navigation fallback */
+            console.warn(
+                "Network unavailable:",
+                url.href
+            );
+
+            /* ==============================
+               6. OFFLINE HOMEPAGE FALLBACK
+            ============================== */
 
             if (request.mode === "navigate") {
                 const fallback = await cache.match(
@@ -1315,13 +1442,18 @@ self.addEventListener("fetch", event => {
                 }
             }
 
+            /* ==============================
+               7. FILE NOT AVAILABLE OFFLINE
+            ============================== */
+
             return new Response(
                 "You are offline and this file is not available in the cache.",
                 {
                     status: 503,
                     statusText: "Offline",
                     headers: {
-                        "Content-Type": "text/plain; charset=utf-8"
+                        "Content-Type":
+                            "text/plain; charset=utf-8"
                     }
                 }
             );
