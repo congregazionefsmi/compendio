@@ -1,758 +1,861 @@
 /* ==========================================================
-CONGREGAZIONE PONTIFICIA
-I RELIGIOSI
-Main JavaScript
+   CONGREGAZIONE PONTIFICIA
+   I RELIGIOSI
+   Main JavaScript
 ========================================================== */
+
 
 /* ==========================================================
-FILES
+   FILES
 ========================================================== */
 
-const EXCEL_FILE = "dat/dat-rel.xlsx";
+// Detect Cordova or regular browser
+const IS_CORDOVA = !!window.cordova;
+
+// Encoded database locations
+const DATABASE_PATHS = {
+    android: "ZGF0L2RhdC1yZWwueGxzeA==",
+    web: "ZGF0L2RhdC1yZWwtd2ViLnhsc3g="
+};
+
+// Select the correct database
+const EXCEL_FILE = atob(
+    IS_CORDOVA
+        ? DATABASE_PATHS.android
+        : DATABASE_PATHS.web
+);
+
 const LOGO_PATH = "images/logo.png";
 
+
 /* ==========================================================
-EXCEL COLUMN NAMES
+   EXCEL COLUMN NAMES
 ========================================================== */
 
 const COLUMNS = {
 
- 
-surname: "COGNOME",
-firstName: "NOME",
-relstatus: "STATUS",
-birth: "NASCITA",
-nationality: "NAZIONALITA",
-profession: "PROFESSIONE",
-phone: "CELLULARE",
-email: "EMAIL",
-mission: "LUOGO DI MISSIONE",
-photo: "BASE 64"
- 
+    surname: "COGNOME",
+    firstName: "NOME",
+    relstatus: "STATUS",
+    birth: "NASCITA",
+    nationality: "NAZIONALITA",
+    profession: "PROFESSIONE",
+    phone: "CELLULARE",
+    email: "EMAIL",
+    mission: "LUOGO DI MISSIONE",
+    photo: "BASE 64"
 
 };
 
+
 /* ==========================================================
-DOM ELEMENTS
+   DOM ELEMENTS
 ========================================================== */
 
 const searchInput =
-document.getElementById("religiousSearch");
+    document.getElementById("religiousSearch");
 
 const searchClear =
-document.getElementById("searchClear");
+    document.getElementById("searchClear");
 
 const suggestionsBox =
-document.getElementById("religiousSuggestions");
+    document.getElementById("religiousSuggestions");
 
 const religiousPhoto =
-document.getElementById("religiousPhoto");
+    document.getElementById("religiousPhoto");
 
 const religiousSurname =
-document.getElementById("religiousSurname");
+    document.getElementById("religiousSurname");
 
 const religiousFirstname =
-document.getElementById("religiousFirstname");
+    document.getElementById("religiousFirstname");
 
 const religiousProfession =
-document.getElementById("religiousProfession");
+    document.getElementById("religiousProfession");
 
 const religiousStatus =
-document.getElementById("relstatus");
+    document.getElementById("relstatus");
 
 const religiousBirth =
-document.getElementById("religiousBirth");
+    document.getElementById("religiousBirth");
 
 const religiousNationality =
-document.getElementById("religiousNationality");
+    document.getElementById("religiousNationality");
 
 const religiousProfessionData =
-document.getElementById("religiousProfessionData");
+    document.getElementById("religiousProfessionData");
 
 const religiousMission =
-document.getElementById("religiousMission");
+    document.getElementById("religiousMission");
 
 const religiousPhone =
-document.getElementById("religiousPhone");
+    document.getElementById("religiousPhone");
 
 const religiousEmail =
-document.getElementById("religiousEmail");
+    document.getElementById("religiousEmail");
+
 
 /* ==========================================================
-DATA
+   DATA
 ========================================================== */
 
 let religiousData = [];
 
+
 /* ==========================================================
-TEXT NORMALIZATION
+   TEXT NORMALIZATION
 ========================================================== */
 
 function normalizeText(value) {
 
- 
-if (value === null || value === undefined) {
-    return "";
-}
+    if (value === null || value === undefined) {
+        return "";
+    }
 
-return String(value)
-    .replace(/\uFEFF/g, "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .replace(/[ \t]+/g, " ")
-    .split("\n")
-    .map(line => line.trim())
-    .filter(line => line !== "")
-    .join("\n")
-    .trim();
- 
+    return String(value)
+        .replace(/\uFEFF/g, "")
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .replace(/[ \t]+/g, " ")
+        .split("\n")
+        .map(line => line.trim())
+        .filter(line => line !== "")
+        .join("\n")
+        .trim();
 
 }
+
 
 /* ==========================================================
-SEARCH NORMALIZATION
+   SEARCH NORMALIZATION
 ========================================================== */
 
 function normalizeSearch(value) {
 
- 
-return normalizeText(value)
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
- 
+    return normalizeText(value)
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
 
 }
 
+
 /* ==========================================================
-ITALIAN DATE FORMAT
+   ITALIAN DATE FORMAT
 ========================================================== */
 
 function formatItalianDate(value) {
 
- 
-const text = normalizeText(value);
+    const text = normalizeText(value);
 
-if (!text) {
-    return "";
-}
+    if (!text) {
+        return "";
+    }
 
+    /*
+       Expected format:
 
-/*
-   Expected format:
+       DD-MM-YYYY
 
-   DD-MM-YYYY
+       Example:
 
-   Example:
+       13-09-1997
+    */
 
-   13-09-1997
-*/
+    const match =
+        text.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
 
-const match =
-    text.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+    if (!match) {
+        return text;
+    }
 
-if (!match) {
-    return text;
-}
+    const day = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10);
+    const year = match[3];
 
+    const months = [
 
-const day = parseInt(match[1], 10);
-const month = parseInt(match[2], 10);
-const year = match[3];
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre"
 
+    ];
 
-const months = [
+    if (
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31
+    ) {
+        return text;
+    }
 
-    "gennaio",
-    "febbraio",
-    "marzo",
-    "aprile",
-    "maggio",
-    "giugno",
-    "luglio",
-    "agosto",
-    "settembre",
-    "ottobre",
-    "novembre",
-    "dicembre"
-
-];
-
-
-if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31
-) {
-    return text;
-}
-
-
-return `${day} ${months[month - 1]} ${year}`;
- 
+    return `${day} ${months[month - 1]} ${year}`;
 
 }
+
 
 /* ==========================================================
-FULL NAME
+   FULL NAME
 ========================================================== */
 
 function getFullName(person) {
 
- 
-const surname =
-    normalizeText(person[COLUMNS.surname]);
+    const surname =
+        normalizeText(person[COLUMNS.surname]);
 
-const firstName =
-    normalizeText(person[COLUMNS.firstName]);
+    const firstName =
+        normalizeText(person[COLUMNS.firstName]);
 
-
-return [surname, firstName]
-    .filter(Boolean)
-    .join(" ");
- 
+    return [surname, firstName]
+        .filter(Boolean)
+        .join(" ");
 
 }
 
+
 /* ==========================================================
-SORT RELIGIOUS
+   SORT RELIGIOUS
 ========================================================== */
 
 function sortReligious() {
 
- 
-religiousData.sort((a, b) => {
+    religiousData.sort((a, b) => {
 
-    const surnameA =
-        normalizeText(a[COLUMNS.surname]);
+        const surnameA =
+            normalizeText(a[COLUMNS.surname]);
 
-    const surnameB =
-        normalizeText(b[COLUMNS.surname]);
+        const surnameB =
+            normalizeText(b[COLUMNS.surname]);
 
-    const surnameCompare =
-        surnameA.localeCompare(
-            surnameB,
+        const surnameCompare =
+            surnameA.localeCompare(
+                surnameB,
+                "it",
+                { sensitivity: "base" }
+            );
+
+        if (surnameCompare !== 0) {
+            return surnameCompare;
+        }
+
+        const firstNameA =
+            normalizeText(a[COLUMNS.firstName]);
+
+        const firstNameB =
+            normalizeText(b[COLUMNS.firstName]);
+
+        return firstNameA.localeCompare(
+            firstNameB,
             "it",
             { sensitivity: "base" }
         );
 
-
-    if (surnameCompare !== 0) {
-        return surnameCompare;
-    }
-
-
-    const firstNameA =
-        normalizeText(a[COLUMNS.firstName]);
-
-    const firstNameB =
-        normalizeText(b[COLUMNS.firstName]);
-
-
-    return firstNameA.localeCompare(
-        firstNameB,
-        "it",
-        { sensitivity: "base" }
-    );
-
-});
- 
+    });
 
 }
 
+
 /* ==========================================================
-LOAD EXCEL DATA
+   LOAD EXCEL DATA
 ========================================================== */
 
 async function loadReligiousData() {
 
- 
-if (typeof XLSX === "undefined") {
+    if (typeof XLSX === "undefined") {
 
-    console.error(
-        "SheetJS non è stato caricato."
-    );
-
-    return;
-}
-
-
-try {
-
-    const response =
-        await fetch(
-            EXCEL_FILE,
-            {
-                cache: "no-store"
-            }
+        console.error(
+            "SheetJS non è stato caricato."
         );
 
-
-    if (!response.ok) {
-
-        throw new Error(
-            `Errore HTTP ${response.status}`
-        );
-
+        return;
     }
 
+    try {
 
-    const arrayBuffer =
-        await response.arrayBuffer();
+        const response =
+            await fetch(
+                EXCEL_FILE,
+                {
+                    cache: "no-store"
+                }
+            );
 
+        if (!response.ok) {
 
-    const workbook =
-        XLSX.read(
-            arrayBuffer,
-            {
-                type: "array",
-                cellDates: true
-            }
-        );
+            throw new Error(
+                `Errore HTTP ${response.status}`
+            );
 
+        }
 
-    const firstSheetName =
-        workbook.SheetNames[0];
+        const arrayBuffer =
+            await response.arrayBuffer();
 
+        const workbook =
+            XLSX.read(
+                arrayBuffer,
+                {
+                    type: "array",
+                    cellDates: true
+                }
+            );
 
-    if (!firstSheetName) {
+        const firstSheetName =
+            workbook.SheetNames[0];
 
-        throw new Error(
-            "Nessun foglio trovato nel file Excel."
-        );
+        if (!firstSheetName) {
 
-    }
+            throw new Error(
+                "Nessun foglio trovato nel file Excel."
+            );
 
+        }
 
-    const worksheet =
-        workbook.Sheets[firstSheetName];
+        const worksheet =
+            workbook.Sheets[firstSheetName];
 
+        const rows =
+            XLSX.utils.sheet_to_json(
+                worksheet,
+                {
+                    defval: "",
+                    raw: false
+                }
+            );
 
-    const rows =
-        XLSX.utils.sheet_to_json(
-            worksheet,
-            {
-                defval: "",
-                raw: false
-            }
-        );
+        religiousData =
+            rows
+                .map(row => {
 
+                    const cleaned = {};
 
-    religiousData =
-        rows
-            .map(row => {
+                    Object.keys(COLUMNS).forEach(key => {
 
-                const cleaned = {};
+                        cleaned[COLUMNS[key]] =
+                            normalizeText(
+                                row[COLUMNS[key]]
+                            );
 
-                Object.keys(COLUMNS).forEach(key => {
+                    });
 
-                    cleaned[COLUMNS[key]] =
-                        normalizeText(
-                            row[COLUMNS[key]]
-                        );
+                    return cleaned;
+
+                })
+                .filter(row => {
+
+                    return Object.values(row)
+                        .some(value => value !== "");
 
                 });
 
-                return cleaned;
+        sortReligious();
 
-            })
-            .filter(row => {
+        console.log(
+            `${religiousData.length} religiosi caricati.`
+        );
 
-                return Object.values(row)
-                    .some(value => value !== "");
+    } catch (error) {
 
-            });
+        console.error(
+            "Errore nel caricamento dei dati dei religiosi:",
+            error
+        );
 
-
-    sortReligious();
-
-
-    console.log(
-        `${religiousData.length} religiosi caricati.`
-    );
-
-
-} catch (error) {
-
-    console.error(
-        "Errore nel caricamento dei dati dei religiosi:",
-        error
-    );
+    }
 
 }
- 
 
-}
 
 /* ==========================================================
-CREATE SUGGESTION
+   CREATE SUGGESTION
 ========================================================== */
 
 function createSuggestion(person) {
 
- 
-const button =
-    document.createElement("button");
+    const button =
+        document.createElement("button");
 
+    button.type = "button";
 
-button.type = "button";
+    button.className =
+        "religious-suggestion";
 
-button.className =
-    "religious-suggestion";
+    button.setAttribute(
+        "role",
+        "option"
+    );
 
-button.setAttribute(
-    "role",
-    "option"
-);
+    button.textContent =
+        getFullName(person);
 
+    button.addEventListener(
+        "click",
+        () => {
 
-button.textContent =
-    getFullName(person);
+            selectReligious(person);
 
+        }
+    );
 
-button.addEventListener(
-    "click",
-    () => {
-
-        selectReligious(person);
-
-    }
-);
-
-
-return button;
- 
+    return button;
 
 }
 
+
 /* ==========================================================
-SHOW SUGGESTIONS
+   SHOW SUGGESTIONS
 ========================================================== */
 
 function showSuggestions(list) {
 
- 
-if (!suggestionsBox) {
-    return;
-}
-
-
-suggestionsBox.innerHTML = "";
-
-
-if (!list.length) {
-
-    suggestionsBox.classList.remove("show");
-
-    if (searchInput) {
-        searchInput.setAttribute(
-            "aria-expanded",
-            "false"
-        );
+    if (!suggestionsBox) {
+        return;
     }
 
-    return;
+    suggestionsBox.innerHTML = "";
+
+    if (!list.length) {
+
+        suggestionsBox.classList.remove("show");
+
+        if (searchInput) {
+            searchInput.setAttribute(
+                "aria-expanded",
+                "false"
+            );
+        }
+
+        return;
+    }
+
+    list.forEach(person => {
+
+        suggestionsBox.appendChild(
+            createSuggestion(person)
+        );
+
+    });
+
+    suggestionsBox.classList.add("show");
+
+    if (searchInput) {
+
+        searchInput.setAttribute(
+            "aria-expanded",
+            "true"
+        );
+
+    }
+
 }
 
-
-list.forEach(person => {
-
-    suggestionsBox.appendChild(
-        createSuggestion(person)
-    );
-
-});
-
-
-suggestionsBox.classList.add("show");
-
-
-if (searchInput) {
-
-    searchInput.setAttribute(
-        "aria-expanded",
-        "true"
-    );
-
-}
- 
-
-}
 
 /* ==========================================================
-FILTER RELIGIOUS
+   FILTER RELIGIOUS
 ========================================================== */
 
 function filterReligious() {
 
- 
-if (!searchInput) {
-    return;
-}
+    if (!searchInput) {
+        return;
+    }
 
+    const query =
+        normalizeSearch(
+            searchInput.value
+        );
 
-const query =
-    normalizeSearch(
-        searchInput.value
-    );
+    /*
+       Empty search:
 
+       show all religious.
+    */
 
-/*
-   Empty search:
+    if (!query) {
 
-   show all religious.
-*/
+        showSuggestions(
+            religiousData
+        );
 
-if (!query) {
+        return;
+    }
+
+    /*
+       Search only by:
+
+       COGNOME + NOME
+    */
+
+    const results =
+        religiousData.filter(person => {
+
+            const fullName =
+                normalizeSearch(
+                    getFullName(person)
+                );
+
+            return fullName.includes(query);
+
+        });
 
     showSuggestions(
-        religiousData
+        results.slice(0, 8)
     );
 
-    return;
 }
 
-
-/*
-   Search only by:
-
-   COGNOME + NOME
-*/
-
-const results =
-    religiousData.filter(person => {
-
-        const fullName =
-            normalizeSearch(
-                getFullName(person)
-            );
-
-
-        return fullName.includes(query);
-
-    });
-
-
-showSuggestions(
-    results.slice(0, 8)
-);
- 
-
-}
 
 /* ==========================================================
-SELECT RELIGIOUS
+   SELECT RELIGIOUS
 ========================================================== */
 
 function selectReligious(person) {
 
- 
-if (!person) {
-    return;
-}
+    if (!person) {
+        return;
+    }
 
+    const fullName =
+        getFullName(person);
 
-const fullName =
-    getFullName(person);
+    /*
+       Keep selected name in search field.
+    */
 
+    if (searchInput) {
 
-/*
-   Keep selected name in search field.
-*/
+        searchInput.value =
+            fullName;
 
-if (searchInput) {
+        searchInput.setAttribute(
+            "aria-expanded",
+            "false"
+        );
 
-    searchInput.value =
-        fullName;
+        /* Keep clear button visible */
 
-    searchInput.setAttribute(
-        "aria-expanded",
-        "false"
-    );
+        if (searchClear) {
 
+            searchClear.classList.add(
+                "show"
+            );
 
-    /* Keep clear button visible */
+        }
 
-    if (searchClear) {
+    }
 
-        searchClear.classList.add(
+    /*
+       Close suggestions.
+    */
+
+    if (suggestionsBox) {
+
+        suggestionsBox.classList.remove(
             "show"
         );
 
     }
 
-}
+    /*
+       Render profile.
+    */
 
-
-/*
-   Close suggestions.
-*/
-
-if (suggestionsBox) {
-
-    suggestionsBox.classList.remove(
-        "show"
-    );
+    renderProfile(person);
 
 }
 
-
-/*
-   Render profile.
-*/
-
-renderProfile(person);
- 
-
-}
 
 /* ==========================================================
-RENDER PROFILE
+   RENDER PROFILE
 ========================================================== */
 
 function renderProfile(person) {
 
- 
-const surname =
-    normalizeText(
-        person[COLUMNS.surname]
-    );
+    const surname =
+        normalizeText(
+            person[COLUMNS.surname]
+        );
 
-const firstName =
-    normalizeText(
-        person[COLUMNS.firstName]
-    );
+    const firstName =
+        normalizeText(
+            person[COLUMNS.firstName]
+        );
 
-const relstatus =
-    normalizeText(
-        person[COLUMNS.relstatus]
-    );
+    const relstatus =
+        normalizeText(
+            person[COLUMNS.relstatus]
+        );
 
-const birth =
-    formatItalianDate(
-        person[COLUMNS.birth]
-    );
+    const birth =
+        formatItalianDate(
+            person[COLUMNS.birth]
+        );
 
-const nationality =
-    normalizeText(
-        person[COLUMNS.nationality]
-    );
+    const nationality =
+        normalizeText(
+            person[COLUMNS.nationality]
+        );
 
-const profession =
-    normalizeText(
-        person[COLUMNS.profession]
-    );
+    const profession =
+        normalizeText(
+            person[COLUMNS.profession]
+        );
 
-const phone =
-    normalizeText(
-        person[COLUMNS.phone]
-    );
+    const phone =
+        normalizeText(
+            person[COLUMNS.phone]
+        );
 
-const email =
-    normalizeText(
-        person[COLUMNS.email]
-    );
+    const email =
+        normalizeText(
+            person[COLUMNS.email]
+        );
 
-const mission =
-    normalizeText(
-        person[COLUMNS.mission]
-    );
+    const mission =
+        normalizeText(
+            person[COLUMNS.mission]
+        );
 
-const photo =
-    normalizeText(
-        person[COLUMNS.photo]
-    );
+    const photo =
+        normalizeText(
+            person[COLUMNS.photo]
+        );
 
 
-/* =========================
-   NAME
-========================== */
+    /* =========================
+       NAME
+    ========================== */
 
-if (religiousSurname) {
-    religiousSurname.textContent =
-        surname;
+    if (religiousSurname) {
+        religiousSurname.textContent =
+            surname;
+    }
+
+    if (religiousFirstname) {
+        religiousFirstname.textContent =
+            firstName;
+    }
+
+
+    /* =========================
+       PROFESSION
+    ========================== */
+
+    if (religiousProfession) {
+
+        religiousProfession.textContent =
+            profession;
+
+    }
+
+    if (religiousStatus) {
+
+        religiousStatus.textContent =
+            relstatus;
+
+    }
+
+    if (religiousProfessionData) {
+
+        religiousProfessionData.textContent =
+            profession;
+
+    }
+
+
+    /* =========================
+       PERSONAL DATA
+    ========================== */
+
+    if (religiousBirth) {
+
+        religiousBirth.textContent =
+            birth;
+
+    }
+
+    if (religiousNationality) {
+
+        religiousNationality.textContent =
+            nationality;
+
+    }
+
+    if (religiousMission) {
+
+        religiousMission.textContent =
+            mission;
+
+    }
+
+
+    /* =========================
+       PHONE
+    ========================== */
+
+    if (religiousPhone) {
+
+        religiousPhone.textContent =
+            phone;
+
+        if (phone) {
+
+            religiousPhone.href =
+                `tel:${phone.replace(
+                    /[^\d+]/g,
+                    ""
+                )}`;
+
+        } else {
+
+            religiousPhone.removeAttribute(
+                "href"
+            );
+
+        }
+
+    }
+
+
+    /* =========================
+       EMAIL
+    ========================== */
+
+    if (religiousEmail) {
+
+        religiousEmail.textContent =
+            email;
+
+        if (email) {
+
+            religiousEmail.href =
+                `mailto:${email}`;
+
+        } else {
+
+            religiousEmail.removeAttribute(
+                "href"
+            );
+
+        }
+
+    }
+
+
+    /* =========================
+       PHOTO
+    ========================== */
+
+    setPhoto(photo);
+
 }
 
-if (religiousFirstname) {
-    religiousFirstname.textContent =
-        firstName;
-}
 
+/* ==========================================================
+   SET PHOTO
+========================================================== */
 
-/* =========================
-   PROFESSION
-========================== */
+function setPhoto(photo) {
 
-if (religiousProfession) {
+    if (!religiousPhoto) {
+        return;
+    }
 
-    religiousProfession.textContent =
-        profession;
+    /*
+       The Excel file already contains
+       the complete data URI.
 
-}
+       Example:
 
+       data:image/png;base64,...
+    */
 
-if (religiousStatus) {
+    const completeDataUri =
+        /^data:image\/[a-zA-Z0-9.+-]+;base64,/;
 
-    religiousStatus.textContent =
-        relstatus;
+    if (
+        photo &&
+        completeDataUri.test(photo)
+    ) {
 
-}
-
-
-
-if (religiousProfessionData) {
-
-    religiousProfessionData.textContent =
-        profession;
-
-}
-
-
-/* =========================
-   PERSONAL DATA
-========================== */
-
-if (religiousBirth) {
-
-    religiousBirth.textContent =
-        birth;
-
-}
-
-if (religiousNationality) {
-
-    religiousNationality.textContent =
-        nationality;
-
-}
-
-if (religiousMission) {
-
-    religiousMission.textContent =
-        mission;
-
-}
-
-
-/* =========================
-   PHONE
-========================== */
-
-if (religiousPhone) {
-
-    religiousPhone.textContent =
-        phone;
-
-    if (phone) {
-
-        religiousPhone.href =
-            `tel:${phone.replace(
-                /[^\d+]/g,
+        religiousPhoto.src =
+            photo.replace(
+                /\s+/g,
                 ""
-            )}`;
+            );
+
+        religiousPhoto.onerror =
+            () => {
+
+                religiousPhoto.onerror =
+                    null;
+
+                religiousPhoto.src =
+                    LOGO_PATH;
+
+            };
 
     } else {
+
+        religiousPhoto.src =
+            LOGO_PATH;
+
+    }
+
+}
+
+
+/* ==========================================================
+   CLEAR PROFILE
+========================================================== */
+
+function clearProfile() {
+
+    if (religiousSurname) {
+        religiousSurname.textContent = "";
+    }
+
+    if (religiousFirstname) {
+        religiousFirstname.textContent = "";
+    }
+
+    if (religiousProfession) {
+        religiousProfession.textContent = "";
+    }
+
+    if (religiousStatus) {
+        religiousStatus.textContent = "";
+    }
+
+    if (religiousBirth) {
+        religiousBirth.textContent = "";
+    }
+
+    if (religiousNationality) {
+        religiousNationality.textContent = "";
+    }
+
+    if (religiousProfessionData) {
+        religiousProfessionData.textContent = "";
+    }
+
+    if (religiousMission) {
+        religiousMission.textContent = "";
+    }
+
+    if (religiousPhone) {
+
+        religiousPhone.textContent = "";
 
         religiousPhone.removeAttribute(
             "href"
@@ -760,24 +863,9 @@ if (religiousPhone) {
 
     }
 
-}
+    if (religiousEmail) {
 
-
-/* =========================
-   EMAIL
-========================== */
-
-if (religiousEmail) {
-
-    religiousEmail.textContent =
-        email;
-
-    if (email) {
-
-        religiousEmail.href =
-            `mailto:${email}`;
-
-    } else {
+        religiousEmail.textContent = "";
 
         religiousEmail.removeAttribute(
             "href"
@@ -785,151 +873,18 @@ if (religiousEmail) {
 
     }
 
-}
+    if (religiousPhoto) {
 
+        religiousPhoto.src =
+            LOGO_PATH;
 
-/* =========================
-   PHOTO
-========================== */
-
-setPhoto(photo);
- 
+    }
 
 }
+
 
 /* ==========================================================
-SET PHOTO
-========================================================== */
-
-function setPhoto(photo) {
-
- 
-if (!religiousPhoto) {
-    return;
-}
-
-
-/*
-   The Excel file already contains
-   the complete data URI.
-
-   Example:
-
-   data:image/png;base64,...
-*/
-
-const completeDataUri =
-    /^data:image\/[a-zA-Z0-9.+-]+;base64,/;
-
-
-if (
-    photo &&
-    completeDataUri.test(photo)
-) {
-
-    religiousPhoto.src =
-        photo.replace(
-            /\s+/g,
-            ""
-        );
-
-
-    religiousPhoto.onerror =
-        () => {
-
-            religiousPhoto.onerror =
-                null;
-
-            religiousPhoto.src =
-                LOGO_PATH;
-
-        };
-
-
-} else {
-
-    religiousPhoto.src =
-        LOGO_PATH;
-
-}
- 
-
-}
-
-/* ==========================================================
-CLEAR PROFILE
-========================================================== */
-
-function clearProfile() {
-
- 
-if (religiousSurname) {
-    religiousSurname.textContent = "";
-}
-
-if (religiousFirstname) {
-    religiousFirstname.textContent = "";
-}
-
-if (religiousProfession) {
-    religiousProfession.textContent = "";
-}
-
-if (religiousStatus) {
-    religiousStatus.textContent = "";
-}
-
-if (religiousBirth) {
-    religiousBirth.textContent = "";
-}
-
-if (religiousNationality) {
-    religiousNationality.textContent = "";
-}
-
-if (religiousProfessionData) {
-    religiousProfessionData.textContent = "";
-}
-
-if (religiousMission) {
-    religiousMission.textContent = "";
-}
-
-
-if (religiousPhone) {
-
-    religiousPhone.textContent = "";
-
-    religiousPhone.removeAttribute(
-        "href"
-    );
-
-}
-
-
-if (religiousEmail) {
-
-    religiousEmail.textContent = "";
-
-    religiousEmail.removeAttribute(
-        "href"
-    );
-
-}
-
-
-if (religiousPhoto) {
-
-    religiousPhoto.src =
-        LOGO_PATH;
-
-}
- 
-
-}
-
-/* ==========================================================
-SEARCH INPUT
+   SEARCH INPUT
 ========================================================== */
 
 if (searchInput) {
@@ -944,7 +899,6 @@ if (searchInput) {
         () => {
 
             filterReligious();
-
 
             /* Show / hide clear button */
 
@@ -1094,7 +1048,7 @@ if (searchInput) {
 
 
 /* ==========================================================
-CLICK OUTSIDE
+   CLICK OUTSIDE
 ========================================================== */
 
 document.addEventListener(
@@ -1134,48 +1088,44 @@ document.addEventListener(
 
 );
 
+
 /* ==========================================================
-INITIALIZE
+   INITIALIZE
 ========================================================== */
 
 async function initializeReligiousPage() {
 
- 
-clearProfile();
+    clearProfile();
 
-if (searchInput) {
+    if (searchInput) {
 
-    searchInput.value = "";
+        searchInput.value = "";
 
-    searchInput.setAttribute(
-        "aria-expanded",
-        "false"
-    );
+        searchInput.setAttribute(
+            "aria-expanded",
+            "false"
+        );
 
-}
+    }
 
-await loadReligiousData();
- 
+    await loadReligiousData();
 
 }
+
 
 /* ==========================================================
-START
+   START
 ========================================================== */
 
 if (document.readyState === "loading") {
 
- 
-document.addEventListener(
-    "DOMContentLoaded",
-    initializeReligiousPage
-);
- 
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeReligiousPage
+    );
 
 } else {
 
- 
-initializeReligiousPage();
- 
+    initializeReligiousPage();
 
 }
