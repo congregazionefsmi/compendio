@@ -12,8 +12,8 @@ const songCategories = [
                           "type":  "html"
                       },
                       {
-                          "title":  "2. ALZATI E RISPLENDI (DDML-EDC)",
-                          "file":  "songbook/01 Ingresso/2. ALZATI E RISPLENDI (DDML-EDC).htm",
+                          "title":  "2. Alzati E Risplendi (Ddml-Edc)",
+                          "file":  "songbook/01 Ingresso/2. Alzati E Risplendi (Ddml-Edc).htm",
                           "type":  "html"
                       },
                       {
@@ -96,8 +96,8 @@ const songCategories = [
                           "type":  "html"
                       },
                       {
-                          "title":  "IV. LORD HAVE MERCY (ACTS AND POTENCIES)",
-                          "file":  "songbook/02 Kyrie/IV. LORD HAVE MERCY (ACTS AND POTENCIES).htm",
+                          "title":  "IV. Lord Have Mercy (Acts And Potencies)",
+                          "file":  "songbook/02 Kyrie/IV. Lord Have Mercy (Acts And Potencies).htm",
                           "type":  "html"
                       }
                   ],
@@ -125,8 +125,8 @@ const songCategories = [
                           "type":  "html"
                       },
                       {
-                          "title":  "VIII. Gloria (Buttazzo)",
-                          "file":  "songbook/03 Gloria/VIII. Gloria (Buttazzo).htm",
+                          "title":  "VIII. GLORIA (Buttazzo)",
+                          "file":  "songbook/03 Gloria/VIII. GLORIA (Buttazzo).htm",
                           "type":  "html"
                       },
                       {
@@ -169,18 +169,18 @@ const songCategories = [
                           "type":  "html"
                       },
                       {
-                          "title":  "XV. ALLELUIA, LA NOSTRA FESTA",
-                          "file":  "songbook/04 Alleluia/XV. ALLELUIA, LA NOSTRA FESTA.htm",
+                          "title":  "XV. Alleluia, La Nostra Festa",
+                          "file":  "songbook/04 Alleluia/XV. Alleluia, La Nostra Festa.htm",
                           "type":  "html"
                       },
                       {
-                          "title":  "XVI. ALLELUIA (J. NEZ MARCELO)",
-                          "file":  "songbook/04 Alleluia/XVI. ALLELUIA (J. NEZ MARCELO).htm",
+                          "title":  "XVI. Alleluia (J. Nez Marcelo)",
+                          "file":  "songbook/04 Alleluia/XVI. Alleluia (J. Nez Marcelo).htm",
                           "type":  "html"
                       },
                       {
-                          "title":  "XVII. ALLELUIA, OGGI È NATO IL SALVATORE (NATALE)",
-                          "file":  "songbook/04 Alleluia/XVII. ALLELUIA, OGGI È NATO IL SALVATORE (NATALE).htm",
+                          "title":  "XVII. Alleluia, Oggi È Nato Il Salvatore (Natale)",
+                          "file":  "songbook/04 Alleluia/XVII. Alleluia, Oggi È Nato Il Salvatore (Natale).htm",
                           "type":  "html"
                       },
                       {
@@ -189,8 +189,8 @@ const songCategories = [
                           "type":  "html"
                       },
                       {
-                          "title":  "XIX. LODE A TE O CRISTO (QUARESIMA)",
-                          "file":  "songbook/04 Alleluia/XIX. LODE A TE O CRISTO (QUARESIMA).htm",
+                          "title":  "XIX. Lode A Te O Cristo (Quaresima)",
+                          "file":  "songbook/04 Alleluia/XIX. Lode A Te O Cristo (Quaresima).htm",
                           "type":  "html"
                       },
                       {
@@ -208,8 +208,8 @@ const songCategories = [
         "name":  "Offertorio",
         "songs":  [
                       {
-                          "title":  "14. Accogli i nostr doni",
-                          "file":  "songbook/05 Offertorio/14. Accogli i nostr doni.htm",
+                          "title":  "14. Accogli I Nostri Doni",
+                          "file":  "songbook/05 Offertorio/14. Accogli I Nostri Doni.htm",
                           "type":  "html"
                       },
                       {
@@ -371,8 +371,8 @@ const songCategories = [
                           "type":  "html"
                       },
                       {
-                          "title":  "XXXIV. Agnello di Dio ",
-                          "file":  "songbook/07 Agnus Dei/XXXIV. Agnello di Dio .htm",
+                          "title":  "XXXIV. Agnello di Dio",
+                          "file":  "songbook/07 Agnus Dei/XXXIV. Agnello di Dio.htm",
                           "type":  "html"
                       },
                       {
@@ -535,8 +535,8 @@ const songCategories = [
                           "type":  "html"
                       },
                       {
-                          "title":  "59. U SEI LA MIA VITA (SYMBOLUM 77)",
-                          "file":  "songbook/08 Comunione/59. U SEI LA MIA VITA (SYMBOLUM 77).htm",
+                          "title":  "59. TU SEI LA MIA VITA (SYMBOLUM 77)",
+                          "file":  "songbook/08 Comunione/59. TU SEI LA MIA VITA (SYMBOLUM 77).htm",
                           "type":  "html"
                       },
                       {
@@ -742,8 +742,8 @@ const songCategories = [
         "name":  "Spirito Santo",
         "songs":  [
                       {
-                          "title":  "95. DEL TUO SPIRITO SIGNORE ",
-                          "file":  "songbook/11 Spirito Santo/95. DEL TUO SPIRITO SIGNORE .htm",
+                          "title":  "95. DEL TUO SPIRITO SIGNORE",
+                          "file":  "songbook/11 Spirito Santo/95. DEL TUO SPIRITO SIGNORE.htm",
                           "type":  "html"
                       },
                       {
@@ -865,8 +865,8 @@ const songCategories = [
         "name":  "Avvento",
         "songs":  [
                       {
-                          "title":  "116. ALZATI E RISPLENDI (F. PALMA) ",
-                          "file":  "songbook/13 Avvento/116. ALZATI E RISPLENDI (F. PALMA) .htm",
+                          "title":  "116. ALZATI E RISPLENDI (F. PALMA)",
+                          "file":  "songbook/13 Avvento/116. ALZATI E RISPLENDI (F. PALMA).htm",
                           "type":  "html"
                       },
                       {
@@ -944,8 +944,8 @@ const songCategories = [
         "name":  "Natale",
         "songs":  [
                       {
-                          "title":  "116. ALZATI E RISPLENDI (F. PALMA) ",
-                          "file":  "songbook/14 Natale/116. ALZATI E RISPLENDI (F. PALMA) .htm",
+                          "title":  "116. ALZATI E RISPLENDI (F. PALMA)",
+                          "file":  "songbook/14 Natale/116. ALZATI E RISPLENDI (F. PALMA).htm",
                           "type":  "html"
                       },
                       {
@@ -1102,8 +1102,8 @@ const songCategories = [
         "name":  "Pasqua",
         "songs":  [
                       {
-                          "title":  "138. ALLELUIA, È RISORTO IL SIGNOR ",
-                          "file":  "songbook/16 Pasqua/138. ALLELUIA, È RISORTO IL SIGNOR .htm",
+                          "title":  "138. ALLELUIA, È RISORTO IL SIGNOR",
+                          "file":  "songbook/16 Pasqua/138. ALLELUIA, È RISORTO IL SIGNOR.htm",
                           "type":  "html"
                       },
                       {
@@ -1171,8 +1171,8 @@ const songCategories = [
         "name":  "Altre Lingue",
         "songs":  [
                       {
-                          "title":  "150. ALMA MISIONERA ",
-                          "file":  "songbook/17 Altre Lingue/150. ALMA MISIONERA .htm",
+                          "title":  "150. ALMA MISIONERA",
+                          "file":  "songbook/17 Altre Lingue/150. ALMA MISIONERA.htm",
                           "type":  "html"
                       },
                       {
