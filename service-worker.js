@@ -1388,6 +1388,27 @@ self.addEventListener("fetch", event => {
             }
         }
 
+
+/* ==================================
+   SONGBOOK VIEWER
+   Preserve the ?file= parameter in
+   the browser URL while serving the
+   cached viewer HTML.
+================================== */
+
+if (
+    request.mode === "navigate" &&
+    url.pathname.endsWith("/songbook-viewer.html")
+) {
+    const viewerResponse = await cache.match(
+        appURL("songbook-viewer.html")
+    );
+
+    if (viewerResponse) {
+        return viewerResponse;
+    }
+}
+
         /* ==================================
            2. EXACT CACHE MATCH
         ================================== */
