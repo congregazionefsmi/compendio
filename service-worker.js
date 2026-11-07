@@ -3,7 +3,7 @@
    SERVICE WORKER
 ========================================== */
 
-const CACHE_NAME = "compendio-v9.0.24";
+const CACHE_NAME = "compendio-v9.0.35";
 const UPDATE_CACHE_NAME = CACHE_NAME + "-update";
 const STAGING_CACHE_NAME = CACHE_NAME + "-staging";
 const BACKUP_CACHE_NAME = CACHE_NAME + "-backup";
@@ -870,8 +870,11 @@ async function getCacheStatus() {
     };
 }
 
+
+
 /* ==========================================
    DOWNLOAD ONE FILE
+   Normalize HTTP response before caching.
 ========================================== */
 
 async function downloadFile(file, cache) {
@@ -893,7 +896,27 @@ async function downloadFile(file, cache) {
         throw new Error("Opaque response - " + file);
     }
 
-    await cache.put(url, response.clone());
+    // Create clean, mutable response headers.
+    const headers = new Headers(response.headers);
+
+    // Remove transport/encoding metadata.
+    // The Fetch API exposes the decoded response body.
+    headers.delete("content-encoding");
+    headers.delete("content-length");
+    headers.delete("transfer-encoding");
+
+    // Reconstruct the response for offline storage.
+    const cleanResponse = new Response(
+        response.body,
+        {
+            status: response.status,
+            statusText: response.statusText,
+            headers: headers
+        }
+    );
+
+    // Store the normalized response.
+    await cache.put(url, cleanResponse);
 
     return true;
 }
