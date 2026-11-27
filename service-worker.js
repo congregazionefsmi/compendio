@@ -1302,6 +1302,14 @@ self.addEventListener("message", event => {
 
             switch (type) {
 
+                case "SKIP_WAITING":
+                    await self.skipWaiting();
+                    result = {
+                        success: true,
+                        skippedWaiting: true
+                    };
+                    break;
+
                 case "GET_CACHE_STATUS":
                     result = await getCacheStatus();
                     break;
@@ -1336,6 +1344,7 @@ self.addEventListener("message", event => {
         }
     })());
 });
+
 
 /* ==========================================
    FETCH

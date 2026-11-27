@@ -1,4 +1,3 @@
-
 "use strict";
 
 /* ==========================================
@@ -121,11 +120,15 @@
     }
 
 
-    function setCurrentFile(file) {
+    function setCurrentFile(file, isStatusText = false) {
         if (currentFile) {
-            currentFile.textContent = file
-                ? "File: " + file
-                : "Nessuna operazione in corso.";
+            if (!file) {
+                currentFile.textContent = "Nessuna operazione in corso.";
+            } else if (isStatusText) {
+                currentFile.textContent = file;
+            } else {
+                currentFile.textContent = "File: " + file;
+            }
         }
     }
 
@@ -326,7 +329,7 @@
 
 
     /* ======================================
-       SERVICE WORKER REGISTRATION
+       SERVICE WORKER REGISTRATION & UPDATE
     ====================================== */
 
     async function registerServiceWorker() {
@@ -367,6 +370,98 @@
         }
 
         return registration;
+    }
+
+
+    async function activateNewServiceWorkerIfAvailable() {
+        if (!registration) return false;
+
+        setPhase("Controllo Service Worker", "Verifica");
+        setCurrentFile(
+            "Controllo in corso se è presente un nuovo service-worker.js...",
+            true
+        );
+
+        await registration.update();
+
+        let newWorker = registration.installing || registration.waiting;
+
+        if (!newWorker && registration.installing === null) {
+            await new Promise(resolve => setTimeout(resolve, 300));
+            newWorker = registration.installing || registration.waiting;
+        }
+
+        if (!newWorker) {
+            setCurrentFile(
+                "Nessun nuovo Service Worker rilevato; pertanto verrà utilizzato il Service Worker attivo per scaricare tutti i file.",
+                true
+            );
+            return false;
+        }
+
+        setCurrentFile(
+            "Nuovo Service Worker rilevato; pertanto viene installato e attivato prima di scaricare tutti i file.",
+            true
+        );
+        setMessage(
+            "Nuovo Service Worker rilevato. Attivazione in corso...",
+            "info"
+        );
+
+        const controllerChanged = new Promise(resolve => {
+            const onControllerChange = () => {
+                navigator.serviceWorker.removeEventListener(
+                    "controllerchange",
+                    onControllerChange
+                );
+                resolve();
+            };
+            navigator.serviceWorker.addEventListener(
+                "controllerchange",
+                onControllerChange
+            );
+        });
+
+        if (newWorker.state === "installing") {
+            await new Promise(resolve => {
+                const onStateChange = () => {
+                    if (
+                        newWorker.state === "installed" ||
+                        newWorker.state === "redundant"
+                    ) {
+                        newWorker.removeEventListener("statechange", onStateChange);
+                        resolve();
+                    }
+                };
+                newWorker.addEventListener("statechange", onStateChange);
+            });
+        }
+
+        const waitingWorker = registration.waiting || newWorker;
+
+        if (waitingWorker && waitingWorker.state === "installed") {
+            const channel = new MessageChannel();
+            waitingWorker.postMessage({ type: "SKIP_WAITING" }, [channel.port2]);
+        }
+
+        await Promise.race([
+            controllerChanged,
+            new Promise(resolve => setTimeout(resolve, 3000))
+        ]);
+
+        registration =
+            (await navigator.serviceWorker.getRegistration("./")) || registration;
+
+        if (workerStatus && registration && registration.active) {
+            workerStatus.textContent = "Attivo";
+        }
+
+        setCurrentFile(
+            "Nuovo Service Worker attivato; pertanto ora viene avviato il download completo di tutti i file.",
+            true
+        );
+
+        return true;
     }
 
 
@@ -560,7 +655,7 @@
                 showErrors([]);
             }
 
-            const status = await refreshFileStatus();
+            await refreshFileStatus();
 
             if (failedCount) {
                 failedCount.textContent = lastFailedCount;
@@ -623,8 +718,12 @@
             return;
         }
 
+        let workerUpdated = false;
+
         try {
             setMessage("Preparazione della ricostruzione della cache...");
+
+            workerUpdated = await activateNewServiceWorkerIfAvailable();
 
             const result = await sendCommand(
                 "CLEAR_CACHE_AND_FETCH_ALL",
@@ -706,6 +805,15 @@
                 );
 
                 setPhase("Cache completata", "Completato");
+                setCurrentFile(null);
+
+                if (workerUpdated) {
+                    setMessage(
+                        "Nuovo Service Worker e cache aggiornati. Ricaricamento pagina...",
+                        "success"
+                    );
+                    setTimeout(() => window.location.reload(), 800);
+                }
 
             } else {
                 lastFailedCount = result.failed || 0;
